@@ -1,0 +1,181 @@
+export interface Grid {
+  days: string[];
+  periods: { label: string; breakAfter: boolean }[];
+}
+
+export interface SlotRef {
+  day: number;
+  period: number;
+}
+
+export interface ProblemDocument {
+  name: string;
+  grid: Grid;
+  teachers: { id: string; name: string; unavailable?: SlotRef[]; undesired?: SlotRef[] }[];
+  studentSets: { id: string; name: string; size: number; parentId?: string | null; division?: string | null }[];
+  rooms: { id: string; name: string; capacity: number; type: string }[];
+  subjects: { id: string; name: string }[];
+  lessons: {
+    id: string;
+    subjectId: string;
+    teacherIds: string[];
+    studentSetIds: string[];
+    sessionLengths: number[];
+    roomType?: string | null;
+  }[];
+  blocks?: { id: string; lessonIds: string[] }[];
+  pins?: (SlotRef & { lessonId: string; index: number; roomId?: string | null })[];
+  weights?: { gaps: number; spread: number; undesiredSlots: number; changes: number };
+}
+
+export interface ProblemSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface ProblemDetail {
+  id: string;
+  name: string;
+  document: ProblemDocument;
+}
+
+export type SolveStatus = 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN';
+
+export interface TimetableSummary {
+  id: string;
+  solverStatus: SolveStatus;
+  createdAt: string;
+}
+
+export interface SessionRef {
+  lessonId: string;
+  index: number;
+}
+
+export interface Assignment extends SessionRef, SlotRef {
+  roomId: string | null;
+}
+
+export type HardConstraint =
+  | 'TEACHER_CLASH'
+  | 'STUDENT_CLASH'
+  | 'ROOM_CLASH'
+  | 'SESSION_ASSIGNMENT'
+  | 'TEACHER_UNAVAILABLE'
+  | 'ROOM_CAPACITY'
+  | 'ROOM_TYPE'
+  | 'PIN'
+  | 'BLOCK_SIMULTANEITY'
+  | 'SESSION_FIT';
+
+export type SoftConstraint = 'GAPS' | 'SPREAD' | 'UNDESIRED_SLOTS' | 'CHANGES';
+
+export interface Violation {
+  constraint: HardConstraint;
+  sessions: SessionRef[];
+  resourceIds: string[];
+  slot: SlotRef | null;
+}
+
+export interface Report {
+  feasible: boolean;
+  violations: Violation[];
+  softScore: { total: number; byConstraint: Record<SoftConstraint, number> };
+}
+
+export interface Timetable {
+  id: string;
+  problemId: string;
+  solverStatus: SolveStatus;
+  assignments: Assignment[];
+  report: Report;
+}
+
+export type SolveEvent =
+  | { type: 'finished'; status: SolveStatus; timetableId: string | null }
+  | { type: 'failed'; detail: string };
+
+export class ApiError extends Error {}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  if (!response.ok) {
+    throw new ApiError(await errorMessage(response));
+  }
+  return (await response.json()) as T;
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const problem = (await response.json()) as { title?: string; detail?: string };
+    const message = problem.detail ?? problem.title;
+    if (message) return message;
+  } catch {
+    // Not a Problem Details body, such as a proxy error page.
+  }
+  return `Error inesperado del servidor (HTTP ${response.status}).`;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+const id = encodeURIComponent;
+
+export const listProblems = () => request<ProblemSummary[]>('/api/problems');
+
+export const getProblem = (problemId: string) => request<ProblemDetail>(`/api/problems/${id(problemId)}`);
+
+// The file is sent untouched so the server can report line and column.
+export const importProblem = (file: File) =>
+  request<{ id: string; name: string }>('/api/problems', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: file,
+  });
+
+export const startSolve = (problemId: string, timeLimitSeconds: number) =>
+  request<{ solveId: string }>(`/api/problems/${id(problemId)}/solves`, json('POST', { timeLimitSeconds }));
+
+export const listTimetables = (problemId: string) =>
+  request<TimetableSummary[]>(`/api/problems/${id(problemId)}/timetables`);
+
+export const getTimetable = (timetableId: string) => request<Timetable>(`/api/timetables/${id(timetableId)}`);
+
+export const moveSession = (timetableId: string, session: SessionRef, target: Omit<Assignment, keyof SessionRef>) =>
+  request<Timetable>(
+    `/api/timetables/${id(timetableId)}/assignments/${id(session.lessonId)}/${session.index}`,
+    json('PUT', target),
+  );
+
+/** Calls `onEvent` once with the final event of a solve; returns the function that unsubscribes. */
+export function watchSolve(
+  solveId: string,
+  onEvent: (event: SolveEvent) => void,
+): () => void {
+  const source = new EventSource(`/api/solves/${id(solveId)}/events`);
+  const end = (event: SolveEvent) => {
+    source.close();
+    onEvent(event);
+  };
+  source.addEventListener('finished', (message: MessageEvent<string>) => {
+    const data = JSON.parse(message.data) as { status: SolveStatus; timetableId: string | null };
+    end({ type: 'finished', ...data });
+  });
+  source.addEventListener('failed', (message: MessageEvent<string>) => {
+    const data = JSON.parse(message.data) as { detail: string };
+    end({ type: 'failed', ...data });
+  });
+  // While CONNECTING the browser retries by itself, and a late subscriber still gets the event.
+  source.addEventListener('error', () => {
+    if (source.readyState === EventSource.CLOSED) {
+      end({ type: 'failed', detail: 'Se ha perdido la conexión con el servidor.' });
+    }
+  });
+  return () => {
+    source.close();
+  };
+}
