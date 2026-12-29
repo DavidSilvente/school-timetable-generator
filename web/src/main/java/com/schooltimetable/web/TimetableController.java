@@ -6,8 +6,10 @@ import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveStatus;
+import com.schooltimetable.engine.verifier.EntityKind;
 import com.schooltimetable.engine.verifier.HardConstraint;
 import com.schooltimetable.engine.verifier.SoftConstraint;
+import com.schooltimetable.engine.verifier.SoftScore;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import com.schooltimetable.web.TimetableStore.StoredTimetable;
@@ -15,6 +17,7 @@ import com.schooltimetable.web.TimetableStore.TimetableSummary;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +59,16 @@ class TimetableController {
   record Violation(
       HardConstraint constraint, List<SessionId> sessions, List<String> resourceIds, Slot slot) {}
 
-  record Score(long total, Map<SoftConstraint, Long> byConstraint) {}
+  record Score(long total, Map<SoftConstraint, Long> byConstraint, List<Penalty> penalties) {}
+
+  record Penalty(
+      SoftConstraint constraint,
+      EntityKind entityKind,
+      String entityId,
+      Integer day,
+      int count,
+      long cost,
+      List<SessionId> sessions) {}
 
   private final TimetableStore store;
   private final Problems problems;
@@ -195,10 +207,6 @@ class TimetableController {
     VerificationReport report =
         TimetableVerifier.verify(
             problem, new Timetable(assignments.stream().map(AssignmentDoc::toAssignment).toList()));
-    Map<SoftConstraint, Long> byConstraint = new EnumMap<>(SoftConstraint.class);
-    for (SoftConstraint constraint : SoftConstraint.values()) {
-      byConstraint.put(constraint, report.softScore().total(constraint));
-    }
     return new TimetableView(
         timetable.id(),
         timetable.problemId(),
@@ -211,8 +219,34 @@ class TimetableController {
                     new Violation(
                         v.constraint(), v.sessions(), v.resourceIds(), v.slot().orElse(null)))
                 .toList(),
-            new Score(report.softScore().total(), byConstraint)),
+            score(report.softScore())),
         timetable.basedOn(),
         timetable.name());
+  }
+
+  /** Penalties by constraint, costliest first, then by entity id and Day. */
+  private static Score score(SoftScore score) {
+    Map<SoftConstraint, Long> byConstraint = new EnumMap<>(SoftConstraint.class);
+    for (SoftConstraint constraint : SoftConstraint.values()) {
+      byConstraint.put(constraint, score.total(constraint));
+    }
+    List<Penalty> penalties =
+        score.penalties().stream()
+            .map(p ->
+                new Penalty(
+                    p.constraint(),
+                    p.entityKind(),
+                    p.entityId(),
+                    p.day().orElse(null),
+                    p.count(),
+                    p.cost(),
+                    score.sessionsOf(p)))
+            .sorted(
+                Comparator.comparing(Penalty::constraint)
+                    .thenComparing(Penalty::cost, Comparator.reverseOrder())
+                    .thenComparing(Penalty::entityId)
+                    .thenComparing(Penalty::day, Comparator.nullsFirst(Comparator.naturalOrder())))
+            .toList();
+    return new Score(score.total(), byConstraint, penalties);
   }
 }

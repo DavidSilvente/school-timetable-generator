@@ -11,17 +11,23 @@ import com.schooltimetable.engine.solver.diagnosis.Diagnosis;
 import com.schooltimetable.engine.validation.Finding;
 import com.schooltimetable.engine.validation.PreValidator;
 import jakarta.annotation.PreDestroy;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Runs solves in the background and keeps their outcome in memory (ADR-0004: one instance). */
@@ -44,8 +50,13 @@ class SolveService {
 
   private static final Duration DIAGNOSIS_TIME_LIMIT = Duration.ofSeconds(10);
 
-  // One at a time: CP-SAT already uses every core.
-  private final ExecutorService executor = Executors.newSingleThreadExecutor();
+  private static final int MAX_WAITING = 10;
+
+  private static final Duration RETENTION = Duration.ofHours(1);
+
+  // One at a time: CP-SAT already uses every core. The queue holds exactly the solves that wait.
+  private final ThreadPoolExecutor executor =
+      new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(MAX_WAITING));
   // Virtual threads: a stalled client blocks only the thread of its solve's delivery.
   private final ExecutorService sender = Executors.newVirtualThreadPerTaskExecutor();
   private final Map<UUID, Solve> solves = new ConcurrentHashMap<>();
@@ -54,12 +65,20 @@ class SolveService {
   private final Diagnoser diagnoser;
   private final TimetableStore store;
   private final JsonBodies json;
+  private final Clock clock;
 
   SolveService(Solver solver, Diagnoser diagnoser, TimetableStore store, JsonBodies json) {
+    this(solver, diagnoser, store, json, Clock.systemUTC());
+  }
+
+  @Autowired
+  SolveService(
+      Solver solver, Diagnoser diagnoser, TimetableStore store, JsonBodies json, Clock clock) {
     this.solver = solver;
     this.diagnoser = diagnoser;
     this.store = store;
     this.json = json;
+    this.clock = clock;
   }
 
   /**
@@ -73,30 +92,44 @@ class SolveService {
       throw ApiErrors.unsolvable(findings);
     }
     UUID solveId = UUID.randomUUID();
-    Solve solve = new Solve(sender);
-    solves.put(solveId, solve);
-    var _ =
-        CompletableFuture.runAsync(
-                () -> {
-                  if (solve.start()) {
-                    solve.finish(run(solve, problemId, basedOn, problem, options));
-                  }
-                },
-                executor)
-            .exceptionally(error -> {
+    Solve solve = new Solve(sender, clock);
+    Runnable task =
+        () -> {
+          if (solve.start()) {
+            try {
+              solve.finish(run(solve, problemId, basedOn, problem, options));
+            } catch (Throwable error) {
               solve.finish(failed(error));
-              return null;
-            });
+            }
+          }
+        };
+    solve.queuedAs(task);
+    try {
+      executor.execute(task);
+    } catch (RejectedExecutionException e) {
+      throw ApiErrors.queueFull();
+    }
+    purge();
+    solves.put(solveId, solve);
     return solveId;
   }
 
   Optional<Solve> find(UUID solveId) {
+    purge();
     return Optional.ofNullable(solves.get(solveId));
+  }
+
+  /** Forgets the solves that ended long enough ago. */
+  private void purge() {
+    Instant limit = clock.instant().minus(RETENTION);
+    solves.values().removeIf(solve -> solve.endedBy(limit));
   }
 
   /** Stops a solve; one still queued finishes at once, without running. */
   void cancel(Solve solve) {
     if (solve.cancel()) {
+      // Frees its place in the queue, and its Problem, without waiting for the running solve.
+      executor.remove(solve.takeTask());
       solve.finish(finished(new Finished(SolveStatus.UNKNOWN, null, null, true)));
     }
   }

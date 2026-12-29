@@ -35,6 +35,22 @@ final class ApiErrors {
     return error(HttpStatus.CONFLICT, "Conflicto", detail, null);
   }
 
+  static ErrorResponseException tooLarge() {
+    return error(
+        HttpStatus.CONTENT_TOO_LARGE,
+        "Petición demasiado grande",
+        "La petición supera el tamaño máximo de 5 MB.",
+        null);
+  }
+
+  static ErrorResponseException queueFull() {
+    return error(
+        HttpStatus.TOO_MANY_REQUESTS,
+        "Demasiadas peticiones",
+        "Hay demasiadas resoluciones en espera. Inténtalo más tarde.",
+        null);
+  }
+
   static ErrorResponseException unsolvable(List<Finding> findings) {
     ErrorResponseException error =
         error(

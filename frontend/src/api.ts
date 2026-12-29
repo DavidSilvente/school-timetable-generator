@@ -80,10 +80,21 @@ export interface Violation {
   slot: SlotRef | null;
 }
 
+export interface Penalty {
+  constraint: SoftConstraint;
+  entityKind: 'TEACHER' | 'CLASS_GROUP' | 'LESSON' | 'SESSION';
+  entityId: string;
+  day: number | null;
+  count: number;
+  cost: number;
+  /** The Sessions that cause it. */
+  sessions: SessionRef[];
+}
+
 export interface Report {
   feasible: boolean;
   violations: Violation[];
-  softScore: { total: number; byConstraint: Record<SoftConstraint, number> };
+  softScore: { total: number; byConstraint: Record<SoftConstraint, number>; penalties: Penalty[] };
 }
 
 export interface Timetable {

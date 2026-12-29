@@ -2,6 +2,8 @@ package com.schooltimetable.web;
 
 import com.schooltimetable.engine.solver.Cancellation;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -24,6 +26,12 @@ class Solve {
   // Guarded by this: whether the solver has been taken up and whether it has ended.
   private boolean started;
   private boolean ended;
+  // Guarded by this: when the final event was decided, null until then.
+  private Instant finishedAt;
+  private final Clock clock;
+  // Guarded by this: its place in the executor's queue. Cleared once it is taken up or cancelled,
+  // because it holds the Problem.
+  private Runnable task;
 
   // The deliveries of this solve run one after another on the sender, so events keep their order, a
   // subscriber misses none and gets none twice, and a stalled client holds up only its own solve.
@@ -38,7 +46,28 @@ class Solve {
   private Event outcome;
 
   Solve(Executor sender) {
+    this(sender, Clock.systemUTC());
+  }
+
+  Solve(Executor sender, Clock clock) {
     this.sender = sender;
+    this.clock = clock;
+  }
+
+  synchronized void queuedAs(Runnable task) {
+    this.task = task;
+  }
+
+  /** The queued task, which the solve no longer holds afterwards. */
+  synchronized Runnable takeTask() {
+    Runnable taken = task;
+    task = null;
+    return taken;
+  }
+
+  /** Whether the solve ended at or before the given instant. */
+  synchronized boolean endedBy(Instant limit) {
+    return finishedAt != null && !finishedAt.isAfter(limit);
   }
 
   Cancellation cancellation() {
@@ -48,6 +77,9 @@ class Solve {
   /** Whether the solver should run: not for a solve cancelled while queued. */
   synchronized boolean start() {
     started = !ended;
+    if (started) {
+      task = null;
+    }
     return started;
   }
 
@@ -81,6 +113,7 @@ class Solve {
 
   /** Sends the final event and completes the subscribers. */
   synchronized void finish(Event event) {
+    finishedAt = clock.instant();
     deliver(() -> {
       outcome = event;
       subscribers.forEach(this::sendOutcome);
