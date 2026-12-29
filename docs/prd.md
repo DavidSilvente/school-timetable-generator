@@ -46,9 +46,10 @@ XHSTT-ITC2011 instance) and are explicit design decisions:
 - A6. Both A4 and A5 are modeled as a **simultaneous block**: a set of
   sessions that must be scheduled in the same period.
 - A7. Rooms have a capacity and a type (ordinary, lab, gym, computer room...);
-  subjects may require a room type.
-- A8. Teachers have unavailable periods (hard) and preferred/undesired periods
-  (soft).
+  a lesson may require a room type. Lessons without one take place in the
+  group's own classroom, which is not modeled.
+- A8. Teachers have unavailable periods (hard) and undesired periods (soft).
+  A preference for some periods is expressed as undesired periods elsewhere.
 - A9. UI copy is in Spanish (target market); code and technical docs are in
   English.
 
@@ -64,7 +65,7 @@ XHSTT-ITC2011 instance) and are explicit design decisions:
 | H4 | Each subject meets exactly its weekly load per group. |
 | H5 | No session is scheduled in a period where any of its teachers is unavailable. |
 | H6 | The room capacity is at least the number of students in the session. |
-| H7 | The room type matches the subject requirement. |
+| H7 | A session gets a room exactly when its lesson requires a room type, and the room has that type. |
 | H8 | Pinned sessions keep their period (and room, if pinned). |
 | H9 | All sessions of a simultaneous block share the same period. |
 | H10 | A double-period session occupies two consecutive periods of the same day, not separated by a break. |
@@ -97,8 +98,8 @@ iterations will be tested against.
   breakdown per constraint and entity.
   - AC: the verifier's soft score equals the engine's objective for the same
     solution.
-  - AC: property-based tests (jqwik) check invariants on random small
-    problems.
+  - AC: property-based tests (fixed-seed `java.util.Random`, no jqwik) check
+    invariants on random small problems.
 - **FR-3 Pre-validation.** Deterministic checks before solving, e.g. a
   teacher's load exceeds their available periods, a group's load exceeds the
   week, no room of the required type exists, pinned sessions collide.

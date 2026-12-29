@@ -9,6 +9,8 @@ Status: **product definition**. No code yet.
 
 - [Research (technical, domain and market, in Spanish)](docs/research.md)
 - [Product Requirements (PRD)](docs/prd.md)
+- [Glossary (domain language)](GLOSSARY.md)
+- [Formalization (mathematical model)](docs/formalization.md)
 - [Architecture Decision Records](docs/adr/)
 
 ## Roadmap

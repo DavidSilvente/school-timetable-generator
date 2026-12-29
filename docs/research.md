@@ -180,3 +180,21 @@ Para ejecutar el proyecto de forma realista sin dispersar el esfuerzo, se recomi
 
 1. **MVP funcional (núcleo de producto y evidencia algorítmica):** Módulo scheduling-engine-core con verificador independiente y prototipo comparativo (Timefold Community vs. OR-Tools CP-SAT) sobre Spanish school y datasets sintéticos; backend Spring Boot + PostgreSQL con importación CSV/Excel y ejecución asíncrona cancelable; frontend React + TypeScript con cuadrícula dnd-kit, vistas por profesor/grupo/aula, pre-validación básica de conflictos, pinning individual, regeneración parcial y exportación PDF/Excel.
 2. **Iteración de madurez y diferenciación comercial:** Motor de explicación formal de infactibilidades (MUS/QuickXplain) traducido a recomendaciones de relajación en español; optimización MPP avanzada con ponderación de perturbación; calendario multiperiodo para módulos de FP/FCT y gestión de guardias/sustituciones; y conectores XML autonómicos empezando por los sistemas de mayor demanda (Séneca, Raíces, Ítaca o Delphos).
+
+## Erratas (revisión del 29-12-2026)
+
+El texto anterior se conserva tal cual. Estas correcciones se contrastaron con fuentes primarias.
+
+| Dónde | Dice | Corrección | Fuente |
+|---|---|---|---|
+| §XHSTT, tipos de restricción | «quedando truncado el nombre del decimoquinto elemento» | El 15.º tipo de ITC 2011 es **Limit Workload**. Orden: Assign Resource, Assign Time, Split Events, Distribute Split Events, Prefer Resources, Prefer Times, Avoid Split Assignments, Spread Events, Link Events, Avoid Clashes, Avoid Unavailable Times, Limit Idle Times, Cluster Busy Times, Limit Busy Times, Limit Workload. Versiones posteriores de XHSTT añaden Order Events (16 tipos). | [XHSTT Constraints](https://www.utwente.nl/en/eemcs/dmmp/hstt/documentation/Constraints.html) |
+| Tabla de algoritmos, ALNS | «Lectio (2.º clasificado en ITC 2011)» | En la clasificación final de ITC 2011, 1.º GOAL, 2.º HySST, 3.º Lectio. | [Timetabling at High Schools (DTU)](https://backend.orbit.dtu.dk/ws/files/99520418/Timetabling_at_High_Schools.pdf) |
+| Tabla de algoritmos, hiperheurísticas | «HySTT» | El equipo es **HySST**. | ídem |
+| Tabla de motores, Timefold | «2.0 (previsto abr. 2026)» | Timefold Solver 2 se publicó el 22-04-2026. | [Anuncio de Timefold Solver 2](https://www.optaplanner.io/blog/2026/04/22/TimefoldSolver-2-released) |
+| §Diagnóstico de infactibilidad | QuickXplain «acotada logarítmicamente respecto al tamaño del conflicto» | Para n restricciones y un conflicto mínimo de tamaño k, QuickXplain hace entre log₂(n/k)+2k y 2k·log₂(n/k)+2k comprobaciones: logarítmico en n/k y lineal en k. | [Junker, AAAI 2004, tabla 4](https://cdn.aaai.org/AAAI/2004/AAAI04-027.pdf) |
+| §Banco de pruebas | la instancia española figura en «el repositorio público XHSTT-ITC2011» | La instancia española está en **XHSTT-ITC2011-hidden**, no entre las 18 públicas (la tabla de instancias ya la marca como *hidden*). | [XHSTT-ITC2011-hidden](https://www.utwente.nl/en/eemcs/dmmp/hstt/archives/XHSTT-ITC2011-hidden/) |
+| Tabla de UI, FullCalendar | «v7.2.0 (17 dic. 2026)» | Publicada el 16-12-2026. | [fullcalendar.io](https://fullcalendar.io/) |
+
+Confirmado sin cambios: ScoreAnalysis es exclusiva de Timefold Enterprise ([Commercial editions](https://docs.timefold.ai/timefold-solver/latest/commercial-editions/commercial-editions)); todas las cifras de la tabla de instancias, incluida Spanish school (35 / 66 / 4 / 21 / 225 / 439, [SpainSchool](https://www.utwente.nl/en/eemcs/dmmp/hstt/datasets/Spain/SpainSchool/)); 18 instancias públicas y 18 *hidden*.
+
+Sin verificar: la fecha de *End of Life* de OptaPlanner (el fork de 2023 sí consta); Choco 6.0.5 del 18-12-2026 (solo se encontró 6.0.2); que GOAL combine KHE, recocido simulado e Iterated Local Search; que la primera formulación IP para XHSTT sea de 2014.

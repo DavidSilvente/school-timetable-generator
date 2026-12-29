@@ -1,0 +1,165 @@
+# School Timetable Generator
+
+A platform that builds, edits and explains the weekly timetable of a school.
+This glossary is the single source of the domain language. Code identifiers
+use these English terms; the UI uses the Spanish term in parentheses.
+
+## Language
+
+### Time
+
+**Time grid** (rejilla horaria):
+The fixed weekly structure every timetable is built on: an ordered list of
+Days and an ordered list of Periods, the same for every Day (PRD A1).
+_Avoid_: Calendar, schedule
+
+**Day** (día):
+One column of the Time grid, such as Monday. Identified by its position.
+
+**Period** (franja, tramo, hora):
+One row of the Time grid, such as "1.ª hora". A Period may be followed by a
+Break. Identified by its position.
+_Avoid_: Hour, time slot
+
+**Break** (recreo):
+A pause after a Period. It is not a Period: nothing is scheduled in it, and no
+Session may span it.
+
+**Slot** (casilla):
+One Day and one Period. The atomic unit of time.
+
+### People and places
+
+**Teacher** (profesor):
+A person who teaches Sessions. Has Unavailable slots and Undesired slots.
+
+**Unavailable slot** (no disponible):
+A Slot in which a Teacher cannot teach (hard, H5).
+
+**Undesired slot** (franja no deseada):
+A Slot in which a Teacher prefers not to teach (soft, S3). A preference for
+some Slots is expressed as Undesired slots everywhere else.
+
+**Class group** (grupo):
+A stable set of students who follow most Lessons together, such as "1.º ESO A".
+Has a size (number of students).
+_Avoid_: Class, course, unit
+
+**Subgroup** (subgrupo):
+A part of exactly one Class group, defined inside one Division, such as the
+students of 1.º ESO A who take French. Has a size. Subgroups have no
+Subgroups of their own.
+
+**Division** (división, criterio de desdoble):
+One way of splitting a Class group into Subgroups, such as "language" (French
+| German) or "lab" (half A | half B). A Class group may have several
+Divisions. The Subgroups of one Division are disjoint; Subgroups of
+different Divisions of the same Class group share students (ADR-0003).
+
+**Student set** (alumnado):
+A Class group or a Subgroup. What a Lesson is taught to.
+
+**Overlap** (solapamiento de alumnado):
+Two Student sets overlap when they may share students: they are the same, one
+is the Class group of the other, or both are Subgroups of the same Class
+group in different Divisions. Subgroups of different Class groups never
+overlap.
+
+**Room** (aula, espacio):
+A place with a capacity and a Room type. Only Lessons that require a Room
+type are given a Room; every other Lesson takes place in the Class group's
+own classroom, which is not modeled (PRD A7, Spanish reference instance: 4
+Rooms for 21 Class groups).
+
+**Room type** (tipo de aula):
+A label such as "lab", "gym" or "computer room". A Room has exactly one.
+
+### Teaching
+
+**Subject** (materia, asignatura, módulo):
+What is taught, such as Mathematics. A label: requirements live in Lessons.
+
+**Lesson** (carga lectiva, docencia):
+A Subject taught by one or more Teachers to one or more pairwise
+non-overlapping Student sets, with a list of Session lengths whose sum is the
+weekly load, and an optional required Room type. Example: Mathematics, Ana,
+1.º ESO A, lengths [1, 1, 1, 1].
+_Avoid_: Course, class, assignment
+
+**Session** (sesión, clase):
+One weekly meeting of a Lesson, lasting its Session length. A Lesson with
+lengths [2, 1] has two Sessions. Identified by its Lesson and position.
+
+**Session length** (duración):
+The number of consecutive Periods a Session occupies: 1, or 2 for a Double
+period.
+
+**Double period** (sesión doble):
+A Session of length 2. Both Periods are on the same Day, consecutive, and not
+separated by a Break (H10).
+
+**Simultaneous block** (bloque simultáneo):
+A set of Lessons whose Sessions are taught at the same time, used for Split
+groups and Electives (PRD A4–A6). All its Lessons have the same multiset of
+Session lengths, and for every length the Lessons use the same multiset of
+starting Slots (H9). A Lesson belongs to at most one Simultaneous block.
+
+**Split group** (desdoble):
+A Class group taught as two or more Subgroups of one Division at the same
+time, each in its own Lesson. Modeled as a Simultaneous block.
+
+**Elective** (optativa):
+Subgroups of several Class groups taught different Subjects at the same time.
+Modeled as a Simultaneous block.
+
+### Solving
+
+**Problem** (problema, datos del centro):
+Everything the engine needs: Time grid, Teachers, Student sets, Rooms,
+Subjects, Lessons, Simultaneous blocks, Pins, Soft weights and an optional
+Reference timetable.
+
+**Timetable** (horario):
+A set of Assignments, one per Session when complete.
+
+**Assignment** (asignación):
+A Session placed at a starting Slot, with a Room when its Lesson requires a
+Room type.
+
+**Pin** (bloqueo):
+A fixed Assignment the engine must keep: a starting Slot, and optionally a
+Room (H8).
+_Avoid_: Lock, freeze
+
+**Reference timetable** (horario de referencia):
+The previous Timetable a regeneration should change as little as possible
+(S4).
+
+**Hard constraint** (restricción obligatoria):
+A rule every valid Timetable satisfies (H1–H10).
+
+**Soft constraint** (restricción deseable):
+A rule whose violations cost Penalty points (S1–S4).
+
+**Soft weight** (peso):
+A non-negative integer multiplying the violations of one Soft constraint. 0
+disables it.
+
+**Penalty** (penalización):
+The cost of the violations of one Soft constraint for one entity, such as the
+gaps of a Teacher on one Day.
+
+**Soft score** (puntuación):
+The sum of all Penalties. Lower is better.
+
+**Feasible** (válido):
+A Timetable with no Hard constraint violation.
+
+**Verifier** (verificador):
+The component, independent of any solver, that computes every Hard
+constraint violation and the Soft score breakdown of a Timetable for a
+Problem (PRD FR-2, ADR-0002).
+
+**Gap** (hueco):
+A Period of a Day in which a Teacher or a Class group has no Session while
+having Sessions both earlier and later that Day (S1).
