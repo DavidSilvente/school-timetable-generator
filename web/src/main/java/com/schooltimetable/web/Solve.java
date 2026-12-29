@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -88,11 +89,19 @@ class Solve {
 
   /** Sends the latest progress, then the later events. */
   synchronized void subscribe(SseEmitter subscriber) {
-    Runnable departed = () -> depart(subscriber);
+    AtomicBoolean left = new AtomicBoolean();
+    Runnable departed =
+        () -> {
+          left.set(true);
+          depart(subscriber);
+        };
     subscriber.onCompletion(departed);
     subscriber.onTimeout(departed);
     subscriber.onError(error -> departed.run());
     deliver(() -> {
+      if (left.get()) {
+        return;
+      }
       subscribers.add(subscriber);
       if (progress != null) {
         send(subscriber, progress);
@@ -128,7 +137,7 @@ class Solve {
   private void sendOutcome(SseEmitter subscriber) {
     send(subscriber, outcome);
     if (subscribers.remove(subscriber)) {
-      subscriber.complete();
+      quietly(subscriber::complete);
     }
   }
 
@@ -139,7 +148,15 @@ class Solve {
     } catch (IOException | RuntimeException e) {
       // The subscriber left or cannot be written to; the others still get the event.
       subscribers.remove(subscriber);
-      subscriber.completeWithError(e);
+      quietly(() -> subscriber.completeWithError(e));
+    }
+  }
+
+  private void quietly(Runnable completion) {
+    try {
+      completion.run();
+    } catch (RuntimeException e) {
+      LOG.warn("Completing a solve subscriber failed", e);
     }
   }
 }

@@ -64,6 +64,42 @@ class SolveDeliveryTest {
     assertThat(other.received).containsExactly("p1", "done");
   }
 
+  static Stream<Recorder> subscribersFailingOnCompletion() {
+    return Stream.of(
+        new Recorder() {
+          @Override
+          public void complete() {
+            throw new IllegalStateException("broken complete");
+          }
+        },
+        new Recorder() {
+          @Override
+          public void send(SseEventBuilder event) {
+            throw new IllegalStateException("gone");
+          }
+
+          @Override
+          public void completeWithError(Throwable error) {
+            throw new IllegalStateException("broken completeWithError");
+          }
+        });
+  }
+
+  @ParameterizedTest
+  @MethodSource("subscribersFailingOnCompletion")
+  void aSubscriberFailingOnCompleteDoesNotAffectTheOthers(Recorder broken) {
+    Solve solve = new Solve(sender);
+    Recorder other = new Recorder();
+    solve.subscribe(broken);
+    solve.subscribe(other);
+
+    solve.progress(progress("p1"));
+    solve.finish(finished());
+
+    other.awaitEnd();
+    assertThat(other.received).containsExactly("p1", "done");
+  }
+
   static Stream<BiConsumer<Departing, Throwable>> departures() {
     return Stream.of(
         (client, error) -> client.completion.run(),
@@ -90,7 +126,7 @@ class SolveDeliveryTest {
   }
 
   @Test
-  void aSubscriberThatLeavesBeforeItIsAddedDoesNotStay() throws Exception {
+  void aSubscriberThatLeavesBeforeItsSubscriptionRunsGetsNothing() throws Exception {
     Solve solve = new Solve(sender);
     Stalling stalled = new Stalling();
     Departing departed = new Departing();
@@ -105,7 +141,7 @@ class SolveDeliveryTest {
     solve.finish(finished());
 
     stalled.awaitEnd();
-    assertThat(departed.received).doesNotContain("done");
+    assertThat(departed.received).isEmpty();
   }
 
   @Test
