@@ -17,12 +17,12 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
-import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,26 +31,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /** The CP-SAT model of one Problem, with variables only on pruned domains (H5–H8, H10). */
 final class TimetableModel {
 
-  /**
-   * The variables of one Session: x per feasible start, z per eligible Room, and for every Slot the
-   * start literals that occupy it (their sum is y).
-   */
-  private record Vars(
-      Session session,
-      Map<Slot, BoolVar> starts,
-      Map<String, BoolVar> rooms,
-      Map<Slot, List<BoolVar>> occupancy) {}
-
   private final Problem problem;
   private final TimeGrid grid;
   private final CpModel model = new CpModel();
-  private final Map<SessionId, Vars> vars = new LinkedHashMap<>();
+  private final SessionVariables variables;
+  private final Map<SessionId, Vars> vars;
   private final LinearExprBuilder objective = LinearExpr.newBuilder();
   private final BoolVar never;
 
@@ -59,12 +49,15 @@ final class TimetableModel {
     this.grid = problem.timeGrid();
     this.never = model.newBoolVar("never");
     model.addEquality(never, 0);
+    this.variables = new SessionVariables(problem, model);
+    this.vars = variables.all();
     problem.sessions().forEach(this::addSession);
     switch (encoding) {
       case AT_MOST_ONE -> addClashesByOccupancy();
       case NO_OVERLAP -> addClashesByIntervals();
     }
-    problem.blocks().forEach(this::addBlock);
+    // H9
+    problem.blocks().forEach(variables::addEqualStarts);
     addGaps();
     addSpread();
     addUndesiredSlots();
@@ -95,34 +88,14 @@ final class TimetableModel {
   // Variables and H4
 
   private void addSession(Session session) {
-    Map<Slot, BoolVar> starts = new LinkedHashMap<>();
-    Map<Slot, List<BoolVar>> occupancy = new TreeMap<>();
-    for (int day = 0; day < grid.dayCount(); day++) {
-      for (int period = 0; period < grid.periodCount(); period++) {
-        Slot start = new Slot(day, period);
-        if (!isFeasibleStart(session, start)) {
-          continue;
-        }
-        BoolVar x = model.newBoolVar("x " + session.id() + " " + start);
-        starts.put(start, x);
-        for (Slot slot : grid.occupied(start, session.length())) {
-          occupancy.computeIfAbsent(slot, s -> new ArrayList<>()).add(x);
-        }
-      }
-    }
+    Vars v =
+        variables.add(
+            session, start -> isFeasibleStart(session, start), room -> isEligible(session, room));
     // An empty domain makes ExactlyOne unsatisfiable, so the Problem is proved infeasible.
-    model.addExactlyOne(starts.values().toArray(BoolVar[]::new));
-
-    Map<String, BoolVar> rooms = new LinkedHashMap<>();
+    model.addExactlyOne(v.starts().values().toArray(BoolVar[]::new));
     if (session.lesson().roomType().isPresent()) {
-      for (Room room : problem.rooms()) {
-        if (isEligible(session, room)) {
-          rooms.put(room.id(), model.newBoolVar("z " + session.id() + " " + room.id()));
-        }
-      }
-      model.addExactlyOne(rooms.values().toArray(BoolVar[]::new));
+      model.addExactlyOne(v.rooms().values().toArray(BoolVar[]::new));
     }
-    vars.put(session.id(), new Vars(session, starts, rooms, occupancy));
   }
 
   /** H10, H5 and the start of H8. */
@@ -133,25 +106,19 @@ final class TimetableModel {
     }
     List<Slot> occupied = grid.occupied(start, session.length());
     return session.lesson().teacherIds().stream()
-        .map(this::teacher)
+        .map(variables::teacher)
         .allMatch(t -> occupied.stream().noneMatch(t.unavailable()::contains));
   }
 
   /** H6, H7 and the Room of H8. */
   private boolean isEligible(Session session, Room room) {
     long students =
-        session.lesson().studentSetIds().stream().mapToLong(id -> studentSet(id).size()).sum();
+        session.lesson().studentSetIds().stream()
+            .mapToLong(id -> variables.studentSet(id).size())
+            .sum();
     return session.lesson().roomType().equals(Optional.of(room.type()))
         && room.capacity() >= students
         && problem.pinOf(session.id()).flatMap(Pin::roomId).map(room.id()::equals).orElse(true);
-  }
-
-  private Teacher teacher(String id) {
-    return problem.teacher(id).orElseThrow();
-  }
-
-  private StudentGroup studentSet(String id) {
-    return problem.studentSet(id).orElseThrow();
   }
 
   // H1–H3
@@ -160,90 +127,29 @@ final class TimetableModel {
   private List<List<Vars>> peopleResources() {
     List<List<Vars>> resources = new ArrayList<>();
     for (Teacher teacher : problem.teachers()) {
-      resources.add(taughtBy(teacher));
+      resources.add(variables.taughtBy(teacher));
     }
     Set<List<Vars>> cohorts = new LinkedHashSet<>();
     for (StudentGroup group : problem.studentSets()) {
       if (group.isClassGroup()) {
-        for (Set<String> cohort : cohorts(group)) {
-          cohorts.add(attendedBy(cohort));
-        }
+        cohorts.addAll(variables.cohortResources(group));
       }
     }
     resources.addAll(cohorts);
     return resources;
   }
 
-  /**
-   * The cohorts of a Class group (ADR-0003), each as the Student sets that cover it: the group and
-   * one Subgroup of every Division.
-   */
-  private List<Set<String>> cohorts(StudentGroup group) {
-    Map<String, List<String>> divisions = new TreeMap<>();
-    for (StudentGroup set : problem.studentSets()) {
-      if (set.parentId().equals(Optional.of(group.id()))) {
-        divisions
-            .computeIfAbsent(set.division().orElseThrow(), d -> new ArrayList<>())
-            .add(set.id());
-      }
-    }
-    List<Set<String>> cohorts = List.of(Set.of(group.id()));
-    for (List<String> subgroups : divisions.values()) {
-      List<Set<String>> split = new ArrayList<>();
-      for (Set<String> cohort : cohorts) {
-        for (String subgroup : subgroups) {
-          Set<String> extended = new TreeSet<>(cohort);
-          extended.add(subgroup);
-          split.add(extended);
-        }
-      }
-      cohorts = split;
-    }
-    return cohorts;
-  }
-
-  private List<Vars> taughtBy(Teacher teacher) {
-    return vars.values().stream()
-        .filter(v -> v.session().lesson().teacherIds().contains(teacher.id()))
-        .toList();
-  }
-
-  private List<Vars> attendedBy(Set<String> studentSetIds) {
-    return vars.values().stream()
-        .filter(
-            v -> v.session().lesson().studentSetIds().stream().anyMatch(studentSetIds::contains))
-        .toList();
-  }
-
   private void addClashesByOccupancy() {
     for (List<Vars> resource : peopleResources()) {
-      Map<Slot, List<Literal>> bySlot = new TreeMap<>();
-      for (Vars v : resource) {
-        v.occupancy()
-            .forEach((slot, literals) ->
-                bySlot.computeIfAbsent(slot, s -> new ArrayList<>()).addAll(literals));
-      }
-      bySlot.values().forEach(literals -> model.addAtMostOne(literals.toArray(Literal[]::new)));
+      SessionVariables.occupancyBySlot(resource)
+          .values()
+          .forEach(literals -> model.addAtMostOne(literals.toArray(Literal[]::new)));
     }
     for (Room room : problem.rooms()) {
-      Map<Slot, List<Literal>> bySlot = new TreeMap<>();
-      for (Vars v : vars.values()) {
-        BoolVar z = v.rooms().get(room.id());
-        if (z == null) {
-          continue;
-        }
-        v.occupancy()
-            .forEach((slot, literals) -> {
-              BoolVar held =
-                  model.newBoolVar("v " + v.session().id() + " " + room.id() + " " + slot);
-              // v >= y + z - 1
-              model.addLessOrEqual(
-                  LinearExpr.newBuilder().addSum(literals.toArray(BoolVar[]::new)).add(z),
-                  LinearExpr.affine(held, 1, 1));
-              bySlot.computeIfAbsent(slot, s -> new ArrayList<>()).add(held);
-            });
-      }
-      bySlot.values().forEach(literals -> model.addAtMostOne(literals.toArray(Literal[]::new)));
+      variables
+          .roomOccupancyBySlot(room)
+          .values()
+          .forEach(literals -> model.addAtMostOne(literals.toArray(Literal[]::new)));
     }
   }
 
@@ -302,43 +208,6 @@ final class TimetableModel {
     return (long) slot.day() * grid.periodCount() + slot.period();
   }
 
-  // H9
-
-  private void addBlock(SimultaneousBlock block) {
-    List<Lesson> lessons =
-        block.lessonIds().stream().map(id -> problem.lesson(id).orElseThrow()).toList();
-    Lesson first = lessons.get(0);
-    for (int length : new TreeSet<>(first.sessionLengths())) {
-      Map<Slot, List<BoolVar>> reference = startsOf(first, length);
-      for (Lesson other : lessons.subList(1, lessons.size())) {
-        Map<Slot, List<BoolVar>> own = startsOf(other, length);
-        Set<Slot> slots = new TreeSet<>(reference.keySet());
-        slots.addAll(own.keySet());
-        for (Slot slot : slots) {
-          model.addEquality(
-              sum(reference.getOrDefault(slot, List.of())), sum(own.getOrDefault(slot, List.of())));
-        }
-      }
-    }
-  }
-
-  /** Per Slot, the literals of the Lesson's Sessions of {@code length} that start there. */
-  private Map<Slot, List<BoolVar>> startsOf(Lesson lesson, int length) {
-    Map<Slot, List<BoolVar>> starts = new TreeMap<>();
-    for (Session session : lesson.sessions()) {
-      if (session.length() == length) {
-        vars.get(session.id())
-            .starts()
-            .forEach((slot, x) -> starts.computeIfAbsent(slot, s -> new ArrayList<>()).add(x));
-      }
-    }
-    return starts;
-  }
-
-  private static LinearExpr sum(List<BoolVar> literals) {
-    return LinearExpr.sum(literals.toArray(BoolVar[]::new));
-  }
-
   // S1–S4. Auxiliary variables are defined by equivalence, not bounded from one side, so that the
   // objective equals the Verifier's score also when optimality is not proved.
 
@@ -348,13 +217,13 @@ final class TimetableModel {
       return;
     }
     for (Teacher teacher : problem.teachers()) {
-      addGaps(taughtBy(teacher), weight);
+      addGaps(variables.taughtBy(teacher), weight);
     }
     for (StudentGroup group : problem.studentSets()) {
       if (group.isClassGroup()) {
         Set<String> overlapping = new TreeSet<>();
-        cohorts(group).forEach(overlapping::addAll);
-        addGaps(attendedBy(overlapping), weight);
+        variables.cohorts(group).forEach(overlapping::addAll);
+        addGaps(variables.attendedBy(overlapping), weight);
       }
     }
   }
@@ -389,7 +258,7 @@ final class TimetableModel {
         sessions.stream()
             .map(v -> v.occupancy().get(slot))
             .filter(literals -> literals != null)
-            .<LinearArgument>map(TimetableModel::sum)
+            .<LinearArgument>map(SessionVariables::sum)
             .toList();
     if (occupancies.isEmpty()) {
       return never;
@@ -437,7 +306,7 @@ final class TimetableModel {
       return;
     }
     for (Teacher teacher : problem.teachers()) {
-      for (Vars v : taughtBy(teacher)) {
+      for (Vars v : variables.taughtBy(teacher)) {
         v.occupancy()
             .forEach((slot, literals) -> {
               if (teacher.undesired().contains(slot)) {
