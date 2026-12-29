@@ -41,6 +41,7 @@ export const timetable: Timetable = {
   id: 'tt1',
   problemId: 'p1',
   solverStatus: 'OPTIMAL',
+  basedOn: null,
   assignments: [
     { lessonId: 'L1', index: 0, day: 0, period: 0, roomId: null },
     { lessonId: 'L1', index: 1, day: 1, period: 2, roomId: null },

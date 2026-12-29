@@ -67,13 +67,22 @@ input[type='number'] {
   border: 1px solid #d5d9dd;
 }
 
+.slot {
+  position: relative;
+  display: flex;
+  z-index: 1;
+  min-width: 0;
+  margin: 3px;
+}
+
 .card {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   justify-content: center;
-  z-index: 1;
-  margin: 3px;
-  padding: 0.25rem 0.4rem;
+  margin: 0;
+  padding: 0.25rem 1.6rem 0.25rem 0.4rem;
   border: 1px solid #7b96b5;
   border-radius: 4px;
   background: #e8f0f9;
@@ -85,13 +94,30 @@ input[type='number'] {
   overflow-wrap: anywhere;
 }
 
+.card.pinned {
+  border-style: dashed;
+  cursor: default;
+}
+
+.pin {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: #3d5a7a;
+  cursor: pointer;
+}
+
 .card.conflict {
   border: 2px solid #b3261e;
   background: #fbeae9;
 }
 
 /* While dragging, drops must reach the cell under a card. */
-.grid.dragging .card {
+.grid.dragging .slot {
   pointer-events: none;
 }
 

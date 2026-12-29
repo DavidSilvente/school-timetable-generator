@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
-import type { Timetable } from '../api';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import type { ProblemDocument, Timetable } from '../api';
+import { FakeEventSource } from '../fake-event-source';
 import { fakeFetch } from '../fake-fetch';
 import { document, timetable } from '../fixtures';
 import { TimetablePage } from './TimetablePage';
@@ -95,4 +97,158 @@ it('shows the Group on the cards of the Teacher and Room views only', async () =
   fireEvent.change(view, { target: { value: 'room' } });
   const roomCard = screen.getByRole('button', { name: /^Biología/ });
   expect(within(roomCard).getByText('1º ESO B')).toBeDefined();
+});
+
+const problem = (changed: Partial<ProblemDocument> = {}) => ({
+  body: { id: 'p1', name: 'IES Ejemplo', document: { ...document, ...changed } },
+});
+const pinned = problem({ pins: [{ lessonId: 'L1', index: 0, day: 0, period: 0, roomId: null }] });
+const mathsCard = /^Matemáticas, Ana, Lunes 1ª/;
+
+// The pin toggle is a sibling of the card: a button cannot contain another one.
+const slotOf = (card: HTMLElement) => within(card.parentElement as HTMLElement);
+
+it('pins a card where it is shown and reloads the Problem and the timetable', async () => {
+  const routes = {
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': problem(),
+    'PUT /api/problems/p1/pins/L4/0': { body: [{ lessonId: 'L4', index: 0, day: 0, period: 0, roomId: 'LAB1' }] },
+  };
+  const fetch = fakeFetch(routes);
+  render(<TimetablePage timetableId="tt1" />);
+  fireEvent.change(await screen.findByLabelText('Vista'), { target: { value: 'room' } });
+  const card = screen.getByRole('button', { name: /^Biología/ });
+  expect(card.getAttribute('draggable')).toBe('true');
+  expect(slotOf(card).queryByText('Fijada')).toBeNull();
+  const toggle = slotOf(card).getByRole('button', { name: 'Fijar' });
+  expect(toggle.getAttribute('title')).toBe('Fijar');
+  expect(card.contains(toggle)).toBe(false);
+
+  routes['GET /api/problems/p1'] = problem({ pins: [{ lessonId: 'L4', index: 0, day: 0, period: 0, roomId: 'LAB1' }] });
+  routes['GET /api/timetables/tt1'] = { body: { ...timetable, report: moved.report } };
+  await userEvent.click(toggle);
+
+  expect(await slotOf(card).findByText('Fijada')).toBeDefined();
+  expect(card.getAttribute('draggable')).toBe('false');
+  expect(toggle.getAttribute('aria-label')).toBe('Soltar');
+  expect(toggle.getAttribute('title')).toBe('Soltar');
+  expect(globalThis.document.activeElement).toBe(toggle);
+  expect(within(screen.getByRole('region', { name: 'Conflictos' })).getByRole('listitem')).toBeDefined();
+  const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT');
+  expect(put?.[0]).toBe('/api/problems/p1/pins/L4/0');
+  expect(put?.[1]?.body).toBe('{"day":0,"period":0,"roomId":"LAB1"}');
+  expect(put?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+});
+
+it('does not let a pinned card be dragged and unpins it', async () => {
+  const routes = {
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': pinned,
+    'DELETE /api/problems/p1/pins/L1/0': { status: 204, body: undefined },
+  };
+  const fetch = fakeFetch(routes);
+  render(<TimetablePage timetableId="tt1" />);
+  const card = await screen.findByRole('button', { name: mathsCard });
+  expect(card.getAttribute('draggable')).toBe('false');
+  expect(slotOf(card).getByText('Fijada')).toBeDefined();
+
+  routes['GET /api/problems/p1'] = problem();
+  await userEvent.click(slotOf(card).getByRole('button', { name: 'Soltar' }));
+
+  expect(await slotOf(card).findByRole('button', { name: 'Fijar' })).toBeDefined();
+  expect(slotOf(card).queryByText('Fijada')).toBeNull();
+  expect(card.getAttribute('draggable')).toBe('true');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(fetch.mock.calls.some(([path, init]) => init?.method === 'DELETE' && path === '/api/problems/p1/pins/L1/0')).toBe(
+    true,
+  );
+});
+
+it('shows the detail and leaves the card unpinned when the pin is rejected', async () => {
+  fakeFetch({
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': problem(),
+    'PUT /api/problems/p1/pins/L1/0': { status: 400, body: { detail: 'Bloqueo no válido.' } },
+  });
+  render(<TimetablePage timetableId="tt1" />);
+  const card = await screen.findByRole('button', { name: mathsCard });
+  await userEvent.click(slotOf(card).getByRole('button', { name: 'Fijar' }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Bloqueo no válido.');
+  expect(card.getAttribute('draggable')).toBe('true');
+  expect(slotOf(card).queryByText('Fijada')).toBeNull();
+});
+
+async function regenerate() {
+  vi.stubGlobal('EventSource', FakeEventSource);
+  window.location.hash = '#/timetables/tt1';
+  const fetch = fakeFetch({
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': problem(),
+    'POST /api/timetables/tt1/regenerations': { status: 202, body: { solveId: 's2' } },
+  });
+  render(<TimetablePage timetableId="tt1" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Regenerar' }));
+  expect(await screen.findByText('Regenerando…')).toBeDefined();
+  expect(FakeEventSource.last.url).toBe('/api/solves/s2/events');
+  const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
+  expect(post?.[0]).toBe('/api/timetables/tt1/regenerations');
+  expect(post?.[1]?.body).toBe('{"timeLimitSeconds":10}');
+  expect(post?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+}
+
+it('regenerates and opens the new timetable', async () => {
+  await regenerate();
+  act(() => {
+    FakeEventSource.last.emit('finished', { status: 'OPTIMAL', timetableId: 'tt2' });
+  });
+  expect(window.location.hash).toBe('#/timetables/tt2');
+  expect(FakeEventSource.last.closed).toBe(true);
+});
+
+it.each([
+  ['finished', { status: 'INFEASIBLE', timetableId: null }, 'No existe ningún horario que cumpla todas las restricciones obligatorias.'],
+  ['finished', { status: 'UNKNOWN', timetableId: null }, 'No se ha encontrado un horario en el tiempo límite. Pruebe con más segundos.'],
+  ['failed', { detail: 'No se ha podido generar el horario.' }, 'No se ha podido generar el horario.'],
+])('reports a %s regeneration event in Spanish', async (type, data, message) => {
+  await regenerate();
+  act(() => {
+    FakeEventSource.last.emit(type, data);
+  });
+  expect(screen.getByRole('alert').textContent).toBe(message);
+  expect(screen.queryByText('Regenerando…')).toBeNull();
+  expect(window.location.hash).toBe('#/timetables/tt1');
+});
+
+const regenerated = (changes: number): Timetable => ({
+  ...timetable,
+  basedOn: 'tt0',
+  report: {
+    ...timetable.report,
+    softScore: { total: changes, byConstraint: { GAPS: 0, SPREAD: 0, UNDESIRED_SLOTS: 0, CHANGES: changes } },
+  },
+});
+const weights = (changes: number) => ({ weights: { gaps: 1, spread: 1, undesiredSlots: 1, changes } });
+
+it.each([
+  [4, weights(2), 'Regenerado a partir de horario anterior · 2 sesiones cambiadas'],
+  [1, {}, 'Regenerado a partir de horario anterior · 1 sesión cambiada'],
+  [0, {}, 'Regenerado a partir de horario anterior · 0 sesiones cambiadas'],
+  [0, weights(0), 'Regenerado a partir de horario anterior'],
+])('tells what a timetable was regenerated from (CHANGES %i)', async (changes, changed, line) => {
+  fakeFetch({
+    'GET /api/timetables/tt1': { body: regenerated(changes) },
+    'GET /api/problems/p1': problem(changed),
+  });
+  render(<TimetablePage timetableId="tt1" />);
+  const link = await screen.findByRole('link', { name: 'horario anterior' });
+  expect(link.getAttribute('href')).toBe('#/timetables/tt0');
+  expect(link.parentElement?.textContent).toBe(line);
+});
+
+it('shows no origin on a timetable that was not regenerated', async () => {
+  fakeFetch({ 'GET /api/timetables/tt1': { body: timetable }, 'GET /api/problems/p1': problem() });
+  render(<TimetablePage timetableId="tt1" />);
+  await screen.findByRole('heading', { name: 'Horario' });
+  expect(screen.queryByText(/Regenerado a partir de/)).toBeNull();
 });

@@ -7,11 +7,22 @@ interface Props {
   cards: Card[];
   lanes: number[];
   conflicts: Set<string>;
+  pinned: Set<string>;
   showStudentSets: boolean;
   onMove: (card: Card, target: SlotRef) => void;
+  onTogglePin: (card: Card) => void;
 }
 
-export function TimetableGrid({ grid, cards, lanes, conflicts, showStudentSets, onMove }: Props) {
+export function TimetableGrid({
+  grid,
+  cards,
+  lanes,
+  conflicts,
+  pinned,
+  showStudentSets,
+  onMove,
+  onTogglePin,
+}: Props) {
   const dragged = useRef<SessionRef>(undefined);
   const [dragging, setDragging] = useState(false);
   const rows = gridRows(grid);
@@ -73,6 +84,8 @@ export function TimetableGrid({ grid, cards, lanes, conflicts, showStudentSets, 
       )}
       {cards.map((card) => {
         const conflict = conflicts.has(sessionKey(card));
+        const isPinned = pinned.has(sessionKey(card));
+        const pinAction = isPinned ? 'Soltar' : 'Fijar';
         const when = `${grid.days[card.day] ?? ''} ${grid.periods[card.period]?.label ?? ''}`;
         const studentSets = showStudentSets ? card.studentSets.join(', ') : null;
         const label = [
@@ -82,34 +95,59 @@ export function TimetableGrid({ grid, cards, lanes, conflicts, showStudentSets, 
           card.room,
           when,
           conflict ? 'con conflicto' : null,
+          isPinned ? 'fijada' : null,
         ];
         return (
-          <button
-            type="button"
+          <div
             key={sessionKey(card)}
-            className={conflict ? 'card conflict' : 'card'}
-            aria-label={label.filter(Boolean).join(', ')}
-            draggable
+            className="slot"
             style={{
               gridRow: `${card.row + 2} / span ${card.rowSpan}`,
               gridColumn: `${(columns[card.day] ?? 2) + card.lane} / span ${card.span}`,
             }}
-            onDragStart={(event) => {
-              // Firefox does not start a drag without data.
-              event.dataTransfer.setData('text/plain', sessionKey(card));
-              dragged.current = card;
-              // Deferred: Chrome cancels a drag whose source changes during dragstart.
-              setTimeout(() => {
-                setDragging(dragged.current !== undefined);
-              });
-            }}
-            onDragEnd={endDrag}
           >
-            <strong>{card.subject}</strong>
-            {studentSets && <span>{studentSets}</span>}
-            <span>{card.teachers.join(', ')}</span>
-            {card.room && <span>{card.room}</span>}
-          </button>
+            <button
+              type="button"
+              className={['card', conflict && 'conflict', isPinned && 'pinned'].filter(Boolean).join(' ')}
+              aria-label={label.filter(Boolean).join(', ')}
+              draggable={!isPinned}
+              onDragStart={(event) => {
+                // Firefox does not start a drag without data.
+                event.dataTransfer.setData('text/plain', sessionKey(card));
+                dragged.current = card;
+                // Deferred: Chrome cancels a drag whose source changes during dragstart.
+                setTimeout(() => {
+                  setDragging(dragged.current !== undefined);
+                });
+              }}
+              onDragEnd={endDrag}
+            >
+              <strong>{card.subject}</strong>
+              {studentSets && <span>{studentSets}</span>}
+              <span>{card.teachers.join(', ')}</span>
+              {card.room && <span>{card.room}</span>}
+              {isPinned && <small>Fijada</small>}
+            </button>
+            <button
+              type="button"
+              className="pin"
+              aria-label={pinAction}
+              title={pinAction}
+              onClick={() => {
+                onTogglePin(card);
+              }}
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path
+                  d="M8 3h8l-1 7 3 4H6l3-4zM12 14v7"
+                  fill={isPinned ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
         );
       })}
     </div>
