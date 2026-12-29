@@ -22,6 +22,9 @@ public record SolveResult(
     Objects.requireNonNull(timetable, "timetable");
     Objects.requireNonNull(objective, "objective");
     Objects.requireNonNull(elapsed, "elapsed");
+    if (elapsed.isNegative()) {
+      throw new IllegalArgumentException("elapsed must not be negative: " + elapsed);
+    }
     if (timetable.isPresent() != status.hasTimetable()
         || objective.isPresent() != status.hasTimetable()) {
       throw new IllegalArgumentException(

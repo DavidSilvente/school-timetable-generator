@@ -12,7 +12,6 @@ import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
-import com.schooltimetable.engine.solver.cpsat.CpSatSolver.Encoding;
 import com.schooltimetable.engine.verifier.SoftConstraint;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
@@ -25,7 +24,7 @@ import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** S4.1 and S4.2 on random Problems; proved results must agree between the two encodings. */
+/** S4.1 and S4.2 on random Problems. */
 class CpSatSolverPropertyTest {
 
   private static final int CASES = 40;
@@ -37,35 +36,22 @@ class CpSatSolverPropertyTest {
     Set<SolveStatus> statuses = EnumSet.noneOf(SolveStatus.class);
     Set<SoftConstraint> penalised = EnumSet.noneOf(SoftConstraint.class);
     for (long seed = 0; seed < CASES; seed++) {
+      long current = seed;
       Problem problem = randomProblem(new Random(seed));
-      List<SolveResult> results = new ArrayList<>();
-      for (Encoding encoding : Encoding.values()) {
-        SolveResult result = new CpSatSolver(encoding).solve(problem, OPTIONS);
-        statuses.add(result.status());
-        results.add(result);
-        result
-            .timetable()
-            .ifPresent(timetable -> {
-              VerificationReport report = TimetableVerifier.verify(problem, timetable);
-              assertThat(report.violations()).as("%s", encoding).isEmpty();
-              assertThat(result.objective()).hasValue(report.softScore().total());
-              report.softScore().penalties().forEach(p -> penalised.add(p.constraint()));
-            });
-      }
-      if (results.stream().allMatch(CpSatSolverPropertyTest::proved)) {
-        assertThat(results.get(1).status()).as("seed %d", seed).isEqualTo(results.get(0).status());
-        assertThat(results.get(1).objective())
-            .as("seed %d", seed)
-            .isEqualTo(results.get(0).objective());
-      }
+      SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
+      statuses.add(result.status());
+      result
+          .timetable()
+          .ifPresent(timetable -> {
+            VerificationReport report = TimetableVerifier.verify(problem, timetable);
+            assertThat(report.violations()).as("seed %d", current).isEmpty();
+            assertThat(result.objective()).hasValue(report.softScore().total());
+            report.softScore().penalties().forEach(p -> penalised.add(p.constraint()));
+          });
     }
     // Guards against a generator too weak to exercise the property.
     assertThat(statuses).contains(SolveStatus.OPTIMAL, SolveStatus.INFEASIBLE);
     assertThat(penalised).containsExactlyInAnyOrder(SoftConstraint.values());
-  }
-
-  private static boolean proved(SolveResult result) {
-    return result.status() == SolveStatus.OPTIMAL || result.status() == SolveStatus.INFEASIBLE;
   }
 
   private static Problem randomProblem(Random random) {
