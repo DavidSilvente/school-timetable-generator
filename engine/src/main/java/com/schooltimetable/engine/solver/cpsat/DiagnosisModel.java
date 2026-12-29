@@ -10,6 +10,7 @@ import com.schooltimetable.engine.model.Pin;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.Session;
+import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
@@ -36,6 +37,7 @@ final class DiagnosisModel {
   private final CpModel model = new CpModel();
   private final SessionVariables variables;
   private final Map<ConflictGroup, BoolVar> literals = new LinkedHashMap<>();
+  private final Map<SessionId, BoolVar> placed = new LinkedHashMap<>();
 
   private final Predicate<ConflictGroup> included;
 
@@ -72,10 +74,12 @@ final class DiagnosisModel {
     Lesson lesson = session.lesson();
     Vars v = variables.add(session, start -> true, room -> true);
     BoolVar[] starts = v.starts().values().toArray(BoolVar[]::new);
-    model.addAtMostOne(starts);
+    BoolVar isPlaced = model.newBoolVar("placed " + session.id());
+    model.addEquality(LinearExpr.sum(starts), isPlaced);
+    placed.put(session.id(), isPlaced);
     ConflictGroup load = ConflictGroup.of(Kind.LESSON_LOAD, lesson.id());
     if (included.test(load)) {
-      model.addBoolOr(starts).onlyEnforceIf(literal(load));
+      model.addImplication(literal(load), isPlaced);
     }
     if (lesson.roomType().isEmpty()) {
       return;
@@ -144,16 +148,24 @@ final class DiagnosisModel {
     variables.addEqualStarts(block).forEach(c -> c.onlyEnforceIf(together));
   }
 
-  /** H1. */
+  /** H1, plus the counts of Periods a Teacher can teach, in the grid and when available. */
   private void addTeacherClashes(Teacher teacher) {
     ConflictGroup group = ConflictGroup.of(Kind.TEACHER_CLASHES, teacher.id());
     if (!included.test(group)) {
       return;
     }
-    atMostOnePerSlot(literal(group), SessionVariables.occupancyBySlot(variables.taughtBy(teacher)));
+    BoolVar apart = literal(group);
+    List<Vars> taught = variables.taughtBy(teacher);
+    atMostOnePerSlot(apart, SessionVariables.occupancyBySlot(taught));
+    atMostPeriods(taught, slots(), apart);
+    ConflictGroup availability = ConflictGroup.of(Kind.TEACHER_AVAILABILITY, teacher.id());
+    if (!teacher.unavailable().isEmpty() && included.test(availability)) {
+      // Redundant under both literals: H5 leaves only the available Slots and H1 fills each once.
+      atMostPeriods(taught, slots() - teacher.unavailable().size(), apart, literal(availability));
+    }
   }
 
-  /** H2. */
+  /** H2, plus the count of Periods a cohort can attend. */
   private void addClassGroupClashes(StudentGroup group) {
     ConflictGroup clashes = ConflictGroup.of(Kind.CLASS_GROUP_CLASHES, group.id());
     if (!included.test(clashes)) {
@@ -162,7 +174,23 @@ final class DiagnosisModel {
     BoolVar apart = literal(clashes);
     variables.cohortResources(group).stream()
         .distinct()
-        .forEach(cohort -> atMostOnePerSlot(apart, SessionVariables.occupancyBySlot(cohort)));
+        .forEach(cohort -> {
+          atMostOnePerSlot(apart, SessionVariables.occupancyBySlot(cohort));
+          atMostPeriods(cohort, slots(), apart);
+        });
+  }
+
+  // Redundant: Sessions that may not clash occupy distinct Slots, so their placed Periods cannot
+  // exceed the grid. It removes no solution, and lets propagation refute an overload.
+  private void atMostPeriods(List<Vars> resource, long bound, Literal... enforced) {
+    LinearExprBuilder periods = LinearExpr.newBuilder();
+    resource.forEach(v -> periods.addTerm(placed.get(v.session().id()), v.session().length()));
+    model.addLessOrEqual(periods, bound).onlyEnforceIf(enforced);
+  }
+
+  private long slots() {
+    TimeGrid grid = problem.timeGrid();
+    return (long) grid.dayCount() * grid.periodCount();
   }
 
   /** H3, plus the count of Periods a Room can hold, which the clashes alone imply. */
@@ -182,8 +210,7 @@ final class DiagnosisModel {
         held.addTerm(z, v.session().length());
       }
     }
-    TimeGrid grid = problem.timeGrid();
-    model.addLessOrEqual(held, (long) grid.dayCount() * grid.periodCount()).onlyEnforceIf(apart);
+    model.addLessOrEqual(held, slots()).onlyEnforceIf(apart);
   }
 
   // AtMostOne takes no enforcement literal, so the sum is stated as a linear constraint.

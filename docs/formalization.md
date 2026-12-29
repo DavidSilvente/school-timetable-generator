@@ -151,8 +151,8 @@ there is no hard score level (ADR-0001).
   | Group | Constraints |
   |---|---|
   | Availability of Teacher $t$ | H5 for $t$ |
-  | Load of Lesson $l$ | H4 for the Sessions of $l$ ($\le 1$ always, $= 1$ under the literal) |
-  | Room requirement of Lesson $l$ | H6–H7 for the Sessions of $l$ |
+  | Load of Lesson $l$ | H4 starts for the Sessions of $l$ ($\le 1$ always, $= 1$ under the literal) |
+  | Room requirement of Lesson $l$ | H6–H7 for the Sessions of $l$; H4 Rooms ($\sum_r z_{s,r} = 1$) under this literal and the Load literal together |
   | Pin of Session $s$ | H8 for $s$ |
   | Block $b$ | H9 for $b$ |
   | Clashes of Teacher $t$ / Class group $g$ / Room $r$ | H1 / H2 / H3 for that resource |
@@ -161,6 +161,14 @@ there is no hard score level (ADR-0001).
   infeasibility, `sufficientAssumptionsForInfeasibility()` returns a core,
   shrunk to a minimal one by deletion or QuickXplain, then rendered as
   Spanish text from the groups. H10 stays structural.
+  H1–H3 use linear occupancy only (`AtMostOne` and `NoOverlap` take no
+  enforcement literal here). Redundant counts implied by the groups let the
+  solver prove plain overloads within the time limit: under each Clashes
+  literal, the placed periods of a Teacher's Sessions, of a cohort's Sessions
+  and of a Room's Sessions are at most the number of Slots; under a Teacher's
+  Clashes and Availability literals together, at most its available Slots.
+  Known gap: an overload of Double periods (more Doubles than pairs of
+  consecutive Periods without a Break) is not counted and may end `UNKNOWN`.
 
 ## 6. Size
 

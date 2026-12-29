@@ -5,20 +5,23 @@ roadmap step 4. Run on 2026-12-29.
 
 ## Verdict
 
-CP-SAT is confirmed. All four criteria hold on the reference instance, with one
-caveat on criterion 2 at a short time limit (medium instance, seed 1, 10 s).
+CP-SAT is confirmed, with a caveat on criterion 2: CP-SAT beats the greedy
+baseline at the reference limit (60 s), not at short limits.
 
 | # | Criterion (ADR-0001) | Verdict | Evidence |
 |---|---|---|---|
 | 1 | Feasible solution for the reference instance within 60 s | Confirmed | `AT_MOST_ONE`: feasible by 5 s on all 3 seeds, optimal in 11–26 s on all 3 |
-| 2 | Improves the soft score over a greedy baseline under the same time limit | Confirmed for the reference instance | 60 s: 0 / 2 / 0 vs greedy 85 / 157 / 114. Fails once at 10 s on medium (below) |
-| 3 | Conflict core for deliberately infeasible instances | Confirmed | 4 of 4 injected contradictions return a minimal core in 0.3–3.2 s (`CpSatDiagnoserTest`) |
+| 2 | Improves the soft score over a greedy baseline under the same time limit | Confirmed at 60 s, not at short limits | Reference at 60 s: 0 / 2 / 0 vs greedy 85 / 157 / 114. Worse than greedy at 5 s on the reference instance (430–442 vs 85–157) and at 10 s on one medium seed (115 vs 88); `NO_OVERLAP` is worse than greedy on all medium seeds at 10 s |
+| 3 | Conflict core for deliberately infeasible instances | Confirmed | 7 of 7 tested contradictions return a minimal core in 0.3–3.7 s (`CpSatDiagnoserTest`); an overload of Double periods still ends `UNKNOWN` |
 | 4 | Every returned solution passes the independent verifier | Confirmed | 69 runs, every returned timetable feasible and `objective == SoftScore.total()` |
 
 ## Setup
 
 - Apple M4, 10 cores, macOS 27.2.1, Java 25.0.5.1, OR-Tools 9.15.6755,
-  CP-SAT with its default worker count. Load average 3.4 before the run.
+  CP-SAT with its default worker count. Load average 3.4 before the run and
+  29.6 after. No other build ran, so the load is the benchmark itself
+  (CP-SAT runs one search worker per core); timings are of a fully loaded
+  machine.
 - Command: `./gradlew :engine:benchmark` (about 9 min; not part of `check`).
   Raw tables are written to `engine/build/benchmark/results.md`.
 - Instances: `SyntheticInstances` (test fixtures), three sizes × seeds 1–3,
@@ -74,8 +77,18 @@ group makes it feasible.
 | Teacher with no two consecutive free Periods for a Double | `TEACHER_AVAILABILITY`, `LESSON_LOAD` | 0.6–0.7 s |
 | Room demand of 36 periods for 35 Room-Slots | `ROOM_CLASHES` plus `LESSON_LOAD` and `ROOM_REQUIREMENT` of each Lesson of that Room type | 2.8–3.2 s |
 
-Times were measured with other builds running (load about 25), so they are
-upper bounds.
+| Teacher with 36 one-period Lessons in 35 Slots | `TEACHER_CLASHES` + `LESSON_LOAD` × 36 | 2.1 s |
+| Class group with 36 one-period Lessons in 35 Slots | `CLASS_GROUP_CLASHES` + `LESSON_LOAD` × 36 | 2.2 s |
+| Teacher with 30 Lessons and 29 available Slots | `TEACHER_CLASHES`, `TEACHER_AVAILABILITY` + `LESSON_LOAD` × 30 | 1.8 s |
+
+Times include the test's own minimality check. The last three cases were
+added after the independent verification found that plain overloads ended
+`UNKNOWN`; redundant counts now prove them (formalization §5).
+
+Known gap: more Double periods than pairs of consecutive Periods without a
+Break (16 Doubles where 15 fit) still ends `UNKNOWN` within 10 s. The
+diagnosis does not claim a core it has not proved, so the result is honest
+but unhelpful; FR-3 pre-validation can catch this count before solving.
 
 ## Model size
 

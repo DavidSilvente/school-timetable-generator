@@ -79,9 +79,11 @@ public final class CpSatDiagnoser implements Diagnoser {
   /** Solves with exactly {@code enforced} holding, as fixed literals that presolve can remove. */
   static CpSolverStatus solveEnforcing(
       Problem problem, Collection<ConflictGroup> enforced, Duration timeLimit) {
+    long deadline = System.nanoTime() + timeLimit.toNanos();
     DiagnosisModel model = new DiagnosisModel(problem, Set.copyOf(enforced)::contains);
     model.literals().values().forEach(literal -> model.cpModel().addEquality(literal, 1));
-    return solve(new CpSolver(), model, timeLimit);
+    // Taken after building the model, so that the build counts against the limit.
+    return solve(new CpSolver(), model, remaining(deadline));
   }
 
   private static CpSolverStatus solve(CpSolver solver, DiagnosisModel model, Duration timeLimit) {

@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -188,6 +189,74 @@ class CpSatDiagnoserTest {
   void noRoomAtAllNamesTheRequirement() {
     assertThat(minimalConflict(labLesson().build()))
         .containsExactlyInAnyOrder(group(LESSON_LOAD, "L1"), group(ROOM_REQUIREMENT, "L1"));
+  }
+
+  // Count overloads: no propagation over the clashes alone refutes 36 Sessions in 35 Slots.
+
+  @Test
+  void teacherLoadAboveTheSlotsIsEveryLoadAndTheTeacherClashes() {
+    ProblemBuilder builder = week().teacher("T");
+    IntStream.range(0, 36)
+        .forEach(i -> builder.classGroup("G" + i, 20).lesson("L" + i, "T", "G" + i, 1));
+
+    assertThat(minimalConflict(builder.build()))
+        .containsExactlyInAnyOrderElementsOf(loadsAnd(36, group(TEACHER_CLASHES, "T")));
+  }
+
+  @Test
+  void classGroupLoadAboveTheSlotsIsEveryLoadAndTheClassGroupClashes() {
+    ProblemBuilder builder = week().classGroup("G", 20);
+    IntStream.range(0, 36).forEach(i -> builder.teacher("T" + i).lesson("L" + i, "T" + i, "G", 1));
+
+    assertThat(minimalConflict(builder.build()))
+        .containsExactlyInAnyOrderElementsOf(loadsAnd(36, group(CLASS_GROUP_CLASHES, "G")));
+  }
+
+  @Test
+  void teacherLoadAboveTheAvailableSlotsNamesTheAvailabilityToo() {
+    Set<Slot> monday =
+        IntStream.range(0, 6).mapToObj(p -> new Slot(0, p)).collect(Collectors.toSet());
+    ProblemBuilder builder = week().teacher(new Teacher("T", "T", monday, Set.of()));
+    IntStream.range(0, 30)
+        .forEach(i -> builder.classGroup("G" + i, 20).lesson("L" + i, "T", "G" + i, 1));
+
+    assertThat(minimalConflict(builder.build()))
+        .containsExactlyInAnyOrderElementsOf(
+            loadsAnd(30, group(TEACHER_CLASHES, "T"), group(TEACHER_AVAILABILITY, "T")));
+  }
+
+  // 16 Double periods where only 15 fit (one before the Break and two after it, per day): within
+  // the counts, and a pigeonhole too hard to prove in the limit.
+  @Test
+  void theTimeLimitBoundsTheWholeDiagnosis() {
+    ProblemBuilder builder = week().teacher("T");
+    IntStream.range(0, 16)
+        .forEach(i -> builder.classGroup("G" + i, 20).lesson("L" + i, "T", "G" + i, 2));
+    Problem problem = builder.build();
+    Duration limit = Duration.ofSeconds(2);
+
+    long started = System.nanoTime();
+    Diagnosis diagnosis = DIAGNOSER.diagnose(problem, new SolveOptions(limit));
+    Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+
+    assertThat(diagnosis.minimal()).isFalse();
+    // The tolerance covers building the model and CP-SAT noticing that its time is up.
+    assertThat(elapsed).isLessThanOrEqualTo(limit.plusMillis(500));
+  }
+
+  private static List<ConflictGroup> loadsAnd(int lessons, ConflictGroup... causes) {
+    List<ConflictGroup> expected = new ArrayList<>(List.of(causes));
+    IntStream.range(0, lessons).forEach(i -> expected.add(group(LESSON_LOAD, "L" + i)));
+    return expected;
+  }
+
+  /** 5 days of 7 periods: 35 Slots. */
+  private static ProblemBuilder week() {
+    return problem()
+        .grid(
+            new TimeGrid(
+                List.of("Mon", "Tue", "Wed", "Thu", "Fri"),
+                IntStream.rangeClosed(1, 7).mapToObj(p -> new Period("P" + p, p == 3)).toList()));
   }
 
   private static ProblemBuilder labLesson() {

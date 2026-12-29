@@ -38,10 +38,12 @@ The decision is confirmed by the engine spike if all hold:
 
 If a criterion fails, this ADR is revisited with the measured evidence.
 
-**Result (2026-12-29): confirmed.** The engine spike met all four criteria;
-evidence in [the spike report](../spike-report.md). Criterion 2 failed once at
-a 10 s limit on a medium instance (CP-SAT starts below the greedy baseline);
-the report proposes seeding CP-SAT with the greedy timetable.
+**Result (2026-12-29): confirmed with a caveat on criterion 2.** Criteria 1, 3
+and 4 hold ([spike report](../spike-report.md)). Criterion 2 holds at the
+reference limit (60 s) and on small instances at 10 s, but not at short
+limits: CP-SAT's first solutions are worse than the greedy baseline (reference
+at 5 s, one medium seed at 10 s). Revisited with that evidence, the decision
+stands; the report proposes seeding CP-SAT with the greedy timetable.
 
 ## Consequences
 
