@@ -29,7 +29,7 @@ Needs JDK 25, Docker (the tests use Testcontainers) and, for the Vite dev server
 ./gradlew check          # formatting, Error Prone, framework-free check, Java and frontend tests and lint
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same `./gradlew check` on every push and pull request.
+CI (`.github/workflows/ci.yml`) runs the same `./gradlew check` on every pull request and on pushes to `main`.
 
 To run without rebuilding the image:
 
