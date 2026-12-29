@@ -3,7 +3,7 @@
 Academic planning platform that generates, optimizes, edits and explains school
 timetables with a constraint solver (Google OR-Tools CP-SAT).
 
-Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API).
+Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API). A problem can be imported from JSON or from CSV files (FR-7).
 
 ## Run
 
@@ -16,7 +16,7 @@ docker compose down      # add -v to delete the data too
 
 ## Demo
 
-1. Open <http://localhost:8080> and import [`samples/ies-pequeno.json`](samples/ies-pequeno.json), a synthetic school with 6 class groups and 10 teachers.
+1. Open <http://localhost:8080> and import [`samples/ies-pequeno.json`](samples/ies-pequeno.json), a synthetic school with 6 class groups and 10 teachers. The same school can be imported from the CSV files in [`samples/ies-pequeno-csv/`](samples/ies-pequeno-csv/) ([format](docs/csv-import.md)).
 2. Open the problem and press "Generar horario" (time limit 10 s by default).
 3. Browse the grid by Grupo, Profesor or Aula.
 4. Drag a Session to another cell: the conflicts and score panels are recomputed.
@@ -65,6 +65,7 @@ WRITE_SAMPLE=true ./gradlew :engine:test --tests '*SampleExportTest' --rerun
 
 - [Research (technical, domain and market, in Spanish)](docs/research.md)
 - [Product Requirements (PRD)](docs/prd.md)
+- [CSV import format](docs/csv-import.md)
 - [Glossary (domain language)](GLOSSARY.md)
 - [Formalization (mathematical model)](docs/formalization.md)
 - [Architecture Decision Records](docs/adr/)

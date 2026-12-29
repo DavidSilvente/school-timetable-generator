@@ -1,0 +1,5 @@
+﻿id;name;capacity;type
+lab-1;Laboratorio 1;18;lab
+lab-2;Laboratorio 2;18;lab
+gym;Gimnasio;35;gym
+computers;Aula de informática;32;computer room

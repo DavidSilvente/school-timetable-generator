@@ -66,5 +66,8 @@ tasks.processResources {
   from(frontendBuild) { into("static") }
 }
 
-// The committed sample is read by a test.
-tasks.test { inputs.file(rootProject.file("samples/ies-pequeno.json")) }
+// The committed samples are read by tests.
+tasks.test {
+  inputs.file(rootProject.file("samples/ies-pequeno.json"))
+  inputs.dir(rootProject.file("samples/ies-pequeno-csv"))
+}

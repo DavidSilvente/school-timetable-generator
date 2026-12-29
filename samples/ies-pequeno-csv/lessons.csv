@@ -1,0 +1,64 @@
+﻿id;subjectId;teacherIds;studentSetIds;sessionLengths;roomType
+L001;Optativa 1;T01;1A-opt1|1B-opt1|1C-opt1;1|1|1;
+L002;Optativa 2;T02;1A-opt2|1B-opt2|1C-opt2;1|1|1;
+L003;Optativa 3;T03;1A-opt3|1B-opt3|1C-opt3;1|1|1;
+L004;Optativa 1;T04;2A-opt1|2B-opt1|2C-opt1;1|1|1;
+L005;Optativa 2;T05;2A-opt2|2B-opt2|2C-opt2;1|1|1;
+L006;Optativa 3;T07;2A-opt3|2B-opt3|2C-opt3;1|1|1;
+L007;Prácticas;T07;1A-labA;2;lab
+L008;Prácticas;T05;1A-labB;2;lab
+L009;Prácticas;T06;2A-labA;2;lab
+L010;Prácticas;T09;2A-labB;2;lab
+L011;Prácticas;T08;1B-labA;2;lab
+L012;Prácticas;T10;1B-labB;2;lab
+L013;Tecnología;T09;1C;2;computer room
+L014;Tecnología;T10;2B;2;computer room
+L015;Tecnología;T06;2C;2;computer room
+L016;Lengua;T08;1A;2|1;
+L017;Lengua;T02;1B;2|1;
+L018;Matemáticas;T01;1C;2|1;
+L019;Lengua;T03;2A;2|1;
+L020;Matemáticas;T04;2B;2|1;
+L021;Matemáticas;T07;2C;2|1;
+L022;Matemáticas;T09;1A;1|1|1;
+L023;Matemáticas;T10;1B;1|1|1;
+L024;Inglés;T06;1C;1|1|1;
+L025;Matemáticas;T05;2A;1|1|1;
+L026;Inglés;T08;2B;1|1|1;
+L027;Inglés;T03;2C;1|1|1;
+L028;Inglés;T01;1A;1|1|1;
+L029;Inglés;T02;1B;1|1|1;
+L030;Geografía e Historia;T04;1C;1|1|1;
+L031;Inglés;T10;2A;1|1|1;
+L032;Geografía e Historia;T09;2B;1|1|1;
+L033;Geografía e Historia;T03;2C;1|1|1;
+L034;Geografía e Historia;T08;1A;1|1;
+L035;Geografía e Historia;T05;1B;1|1;
+L036;Ciencias;T06;1C;1|1;
+L037;Geografía e Historia;T07;2A;1|1;
+L038;Ciencias;T02;2B;1|1;
+L039;Ciencias;T01;2C;1|1;
+L040;Ciencias;T06;1A;1|1;
+L041;Ciencias;T08;1B;1|1;
+L042;Música;T04;1C;1|1;
+L043;Ciencias;T05;2A;1|1;
+L044;Música;T07;2B;1|1;
+L045;Música;T09;2C;1|1;
+L046;Educación Física;T10;1A;1;gym
+L047;Educación Física;T02;1B;1;gym
+L048;Educación Física;T06;1C;1;gym
+L049;Educación Física;T10;2A;1;gym
+L050;Educación Física;T03;2B;1;gym
+L051;Educación Física;T04;2C;1;gym
+L052;Lengua;T02;1A;1;
+L053;Lengua;T08;1B;1;
+L054;Matemáticas;T01;1C;1;
+L055;Lengua;T09;2A;1;
+L056;Matemáticas;T10;2B;1;
+L057;Matemáticas;T01;2C;1;
+L058;Matemáticas;T04;1A;1;
+L059;Matemáticas;T05;1B;1;
+L060;Inglés;T07;1C;1;
+L061;Matemáticas;T06;2A;1;
+L062;Inglés;T05;2B;1;
+L063;Inglés;T09;2C;1;

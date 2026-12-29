@@ -45,11 +45,16 @@ class JsonBodies {
 
   private static String text(byte[] body) {
     try {
-      String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString();
-      return text.startsWith("\uFEFF") ? text.substring(1) : text;
+      return utf8(body);
     } catch (CharacterCodingException e) {
       throw ApiErrors.invalidDocument("El documento no está codificado en UTF-8.", e);
     }
+  }
+
+  /** Strict UTF-8 text without its byte order mark. */
+  static String utf8(byte[] bytes) throws CharacterCodingException {
+    String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+    return text.startsWith("\uFEFF") ? text.substring(1) : text;
   }
 
   private static String describe(JacksonException e) {

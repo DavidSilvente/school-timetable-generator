@@ -1,5 +1,5 @@
-import { useState, type ChangeEvent } from 'react';
-import { importProblem, listProblems } from '../api';
+import { useState, type ChangeEvent, type SyntheticEvent } from 'react';
+import { importCsvProblem, importProblem, listProblems } from '../api';
 import { formatDate } from '../format';
 import { errorText, useLoad } from '../useLoad';
 
@@ -7,20 +7,48 @@ export function ProblemsPage() {
   const { data: problems, error: loadError, setData } = useLoad(listProblems);
   const [importError, setImportError] = useState<string>();
 
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    setImportError(undefined);
+  const [csvFiles, setCsvFiles] = useState<{ files: File[]; input: HTMLInputElement }>();
+  const [name, setName] = useState('');
+  const [sending, setSending] = useState(false);
+
+  async function send(input: HTMLInputElement, request: () => Promise<unknown>) {
+    setSending(true);
     try {
-      await importProblem(file);
+      await request();
+      setName('');
       setData(await listProblems());
     } catch (error) {
       setImportError(errorText(error));
-    } finally {
-      // Lets the same file be chosen again after correcting it.
+    }
+    // Lets the same files be chosen again after correcting them.
+    input.value = '';
+    setCsvFiles(undefined);
+    setSending(false);
+  }
+
+  function choose(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = [...(input.files ?? [])];
+    const [first] = files;
+    if (!first) return;
+    setImportError(undefined);
+    setCsvFiles(undefined);
+    const named = (extension: string) => (file: File) => file.name.toLowerCase().endsWith(extension);
+    if (files.every(named('.csv'))) {
+      setCsvFiles({ files, input });
+    } else if (files.length === 1) {
+      void send(input, () => importProblem(first));
+    } else {
+      setImportError('Elige un archivo JSON o varios archivos CSV.');
       input.value = '';
     }
+  }
+
+  function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    if (!csvFiles) return;
+    setImportError(undefined);
+    void send(csvFiles.input, () => importCsvProblem(name, csvFiles.files));
   }
 
   const error = importError ?? loadError;
@@ -28,9 +56,27 @@ export function ProblemsPage() {
     <>
       <h1>Problemas</h1>
       <label className="import">
-        Importar problema (.json)
-        <input type="file" accept=".json,application/json" onChange={(event) => void upload(event)} />
+        Importar problema (.json o .csv)
+        <input type="file" accept=".json,.csv" multiple onChange={choose} />
       </label>
+      {csvFiles && (
+        <form onSubmit={submit}>
+          <label>
+            Nombre del problema
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+            />
+          </label>
+          <button type="submit" disabled={sending}>
+            Importar
+          </button>
+        </form>
+      )}
       {error && <p role="alert">{error}</p>}
       {problems?.length === 0 && <p>Todavía no hay problemas importados.</p>}
       <ul>

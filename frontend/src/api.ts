@@ -217,6 +217,13 @@ export const importProblem = (file: File) =>
     body: file,
   });
 
+export const importCsvProblem = (name: string, files: File[]) => {
+  const body = new FormData();
+  body.append('name', name);
+  for (const file of files) body.append('files', file);
+  return request<{ id: string; name: string }>('/api/problems', { method: 'POST', body });
+};
+
 export const startSolve = (problemId: string, timeLimitSeconds: number) =>
   request<{ solveId: string }>(`/api/problems/${id(problemId)}/solves`, json('POST', { timeLimitSeconds }));
 

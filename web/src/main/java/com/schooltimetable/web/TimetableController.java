@@ -102,14 +102,7 @@ class TimetableController {
   TimetableView saveVersion(@PathVariable UUID id, @RequestBody(required = false) byte[] body) {
     StoredTimetable source = require(id);
     NewVersion version = json.read(body == null ? new byte[0] : body, NewVersion.class);
-    String name = version.name() == null ? "" : version.name().strip();
-    if (name.isEmpty()) {
-      throw ApiErrors.badRequest("Falta el campo obligatorio name.");
-    }
-    if (name.codePointCount(0, name.length()) > MAX_NAME_LENGTH) {
-      throw ApiErrors.badRequest(
-          "El nombre no puede tener más de " + MAX_NAME_LENGTH + " caracteres.");
-    }
+    String name = requiredName(version.name());
     UUID versionId =
         store.create(
             source.problemId(),
@@ -118,6 +111,19 @@ class TimetableController {
             source.basedOn(),
             name);
     return get(versionId);
+  }
+
+  /** A name given by the user, stripped. */
+  static String requiredName(String raw) {
+    String name = raw == null ? "" : raw.strip();
+    if (name.isEmpty()) {
+      throw ApiErrors.badRequest("Falta el campo obligatorio name.");
+    }
+    if (name.codePointCount(0, name.length()) > MAX_NAME_LENGTH) {
+      throw ApiErrors.badRequest(
+          "El nombre no puede tener más de " + MAX_NAME_LENGTH + " caracteres.");
+    }
+    return name;
   }
 
   @GetMapping("/timetables/{id}/export.csv")
