@@ -133,6 +133,27 @@ class HardConstraintsTest {
   }
 
   @Test
+  void reportsASubgroupTaughtTwiceAndItsOverlapWithAnotherDivision() {
+    var builder =
+        split()
+            .lesson("L1", "T1", "G1-fr", 1)
+            .lesson("L2", "T2", "G1-fr", 1)
+            .lesson("L3", "T3", "G1-labA", 1);
+
+    assertViolations(
+        verify(builder, at("L1", 0, 1, 1), at("L2", 0, 1, 1), at("L3", 0, 1, 1)),
+        violation(STUDENT_CLASH, 1, 1, List.of("G1-fr"), id("L1", 0), id("L2", 0)),
+        violation(
+            STUDENT_CLASH,
+            1,
+            1,
+            List.of("G1-fr", "G1-labA"),
+            id("L1", 0),
+            id("L2", 0),
+            id("L3", 0)));
+  }
+
+  @Test
   void acceptsNonOverlappingStudentSetsAtTheSameSlot() {
     var builder =
         split()
