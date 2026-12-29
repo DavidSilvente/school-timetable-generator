@@ -98,3 +98,20 @@ it('lists the failed checks', async () => {
   );
   expect(within(checks).queryByText('Todas las comprobaciones pasan.')).toBeNull();
 });
+
+it('shows the name of a saved version in the timetable list', async () => {
+  const summary = { solverStatus: 'OPTIMAL', createdAt: '2026-01-05T10:00:00Z', basedOn: null };
+  fakeFetch({
+    ...pageRoutes,
+    'GET /api/problems/p1/timetables': {
+      body: [
+        { ...summary, id: 'v1', name: 'Borrador' },
+        { ...summary, id: 'tt1', name: null },
+      ],
+    },
+  });
+  render(<ProblemPage problemId="p1" />);
+  const version = await screen.findByRole('link', { name: 'Versión «Borrador»' });
+  expect(version.getAttribute('href')).toBe('#/timetables/v1');
+  expect(screen.getByRole('link', { name: /^Horario del / }).getAttribute('href')).toBe('#/timetables/tt1');
+});

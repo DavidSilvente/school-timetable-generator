@@ -47,7 +47,9 @@ export function ProblemPage({ problemId }: { problemId: string }) {
       <ul>
         {timetables.data?.map((timetable) => (
           <li key={timetable.id}>
-            <a href={`#/timetables/${timetable.id}`}>Horario del {formatDate(timetable.createdAt)}</a>{' '}
+            <a href={`#/timetables/${timetable.id}`}>
+              {timetable.name === null ? `Horario del ${formatDate(timetable.createdAt)}` : `Versión «${timetable.name}»`}
+            </a>{' '}
             <small>{statusLabels[timetable.solverStatus]}</small>
           </li>
         ))}
