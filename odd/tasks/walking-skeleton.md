@@ -43,10 +43,11 @@ Non-goals: authentication (PRD §6), CSV import, pins from the grid, regeneratio
 
 - T1 S1, S4, S2/S3 problems: module scaffold, Flyway schema, JPA, import API. Route: worker (backend).
 - T2 S3 solves/timetables/moves, SSE. Route: same backend worker after T1.
-- T3 S5: SPA against the S3 contract. Route: worker (frontend), parallel with T1–T2.
+- T3 S5: SPA against the S3 contract. Route: worker (frontend), parallel with T1–T2. Commit: d9baf6b ✓ (RED: stubs, 29/29 failed; GREEN: Vitest 32/32, lint and build clean; not yet tried in a browser)
 - T4 S6, S7 integration: SPA in the jar, Dockerfile, Compose, sample, README, browser check. Route: after T1–T3.
 
 ## Log
 
 - L1 (user, after PR #4 was published: "si publicaclo y con que seguimos?"; answers): "Paso 5: walking skeleton (recomendado)", "Spring Boot + JPA (recomendado)", "React + TypeScript + Vite (recomendado)", "PostgreSQL en Docker Compose (recomendado)".
 - L2 Decisions (agent): module layout and conventions follow `athlete-engine` (engine/persistence/web/app, `spring-conventions`, Testcontainers, temurin Dockerfile), except JPA instead of its JDBC as the owner chose; Problem and Timetable stored as `jsonb` documents for the skeleton; SPA served from the jar (same origin); moves update in place.
+- L3 Worker decisions (T3), accepted: native HTML5 drag and drop (no dependency; not keyboard or touch accessible), hash router (no Spring fallback route), a move keeps the Session's current Room, the Timetable page fetches the Problem document for labels; TypeScript 6.0 because typescript-eslint needs <6.1; jsdom needs Node ≥24.15 (T4 pins Node accordingly). Gap to fix in T4: cards in the Teacher and Room views do not show the Group.
