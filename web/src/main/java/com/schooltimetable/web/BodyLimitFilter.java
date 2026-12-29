@@ -21,12 +21,6 @@ class BodyLimitFilter extends OncePerRequestFilter {
 
   private static final int LIMIT = 5 * 1024 * 1024;
 
-  /**
-   * How much of a rejected body is read so the client gets the answer: an oversized file picked by
-   * mistake, not an endless sender, which gets a closed connection.
-   */
-  private static final long DRAINED = 64L * 1024 * 1024;
-
   private final HandlerExceptionResolver errors;
 
   BodyLimitFilter(HandlerExceptionResolver errors) {
@@ -55,11 +49,8 @@ class BodyLimitFilter extends OncePerRequestFilter {
   }
 
   private void reject(HttpServletRequest request, HttpServletResponse response) throws IOException {
-    // A client still sending would get a reset connection instead of the answer.
-    long skipped = request.getInputStream().skip(DRAINED);
-    if (skipped >= DRAINED) {
-      response.setHeader("Connection", "close");
-    }
+    // Tomcat reads the rest of the body after the answer, up to server.tomcat.max-swallow-size
+    // (64 MB), so a client still sending receives it; beyond that it closes the connection.
     errors.resolveException(request, response, null, ApiErrors.tooLarge());
   }
 

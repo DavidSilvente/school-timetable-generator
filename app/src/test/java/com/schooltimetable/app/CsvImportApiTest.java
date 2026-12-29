@@ -3,6 +3,7 @@ package com.schooltimetable.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.http.HttpRequest;
@@ -302,6 +303,37 @@ class CsvImportApiTest extends ApiTest {
   }
 
   @Test
+  void aChunkedUploadOfMoreThanFiveMegabytesIsRejectedAndNothingIsStored() throws Exception {
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    files.put("subjects.csv", files.get("subjects.csv") + "\n".repeat(5 * 1024 * 1024));
+    byte[] body = multipartBody("IES", uploads(files));
+    int before = problemCount();
+
+    var response =
+        send(
+            request("/api/problems")
+                .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+                .POST(BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))));
+
+    ProblemApiTest.assertProblem(
+        response, 413, "Petición demasiado grande", "La petición supera el tamaño máximo de 5 MB.");
+    assertThat(problemCount()).isEqualTo(before);
+  }
+
+  @Test
+  void aChunkedUploadIsImported() throws Exception {
+    byte[] body = multipartBody("IES", uploads(FILES));
+
+    var response =
+        send(
+            request("/api/problems")
+                .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+                .POST(BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+  }
+
+  @Test
   void moreThanFiveMegabytesIsRejectedAndNothingIsStored() throws Exception {
     Map<String, String> files = new LinkedHashMap<>(FILES);
     files.put("subjects.csv", files.get("subjects.csv") + "\n".repeat(5 * 1024 * 1024));
@@ -442,7 +474,15 @@ class CsvImportApiTest extends ApiTest {
   }
 
   private HttpRequest.Builder uploadRequest(String name, List<Upload> files) throws IOException {
-    String boundary = "csv-boundary";
+    return request("/api/problems")
+        .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+        .POST(BodyPublishers.ofByteArray(multipartBody(name, files)));
+  }
+
+  private static final String BOUNDARY = "csv-boundary";
+
+  private static byte[] multipartBody(String name, List<Upload> files) throws IOException {
+    String boundary = BOUNDARY;
     var body = new ByteArrayOutputStream();
     if (name != null) {
       part(body, boundary, "name=\"name\"", name.getBytes(StandardCharsets.UTF_8));
@@ -455,9 +495,7 @@ class CsvImportApiTest extends ApiTest {
           file.content);
     }
     body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-    return request("/api/problems")
-        .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-        .POST(BodyPublishers.ofByteArray(body.toByteArray()));
+    return body.toByteArray();
   }
 
   private static void part(
