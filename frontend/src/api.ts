@@ -161,7 +161,7 @@ const pinPath = (problemId: string, session: SessionRef) =>
   `/api/problems/${id(problemId)}/pins/${id(session.lessonId)}/${session.index}`;
 
 export const pinSession = (problemId: string, lessonId: string, index: number, target: Omit<Assignment, keyof SessionRef>) =>
-  request<NonNullable<ProblemDocument['pins']>>(pinPath(problemId, { lessonId, index }), json('PUT', target));
+  request<{ pins: NonNullable<ProblemDocument['pins']> }>(pinPath(problemId, { lessonId, index }), json('PUT', target));
 
 export const unpinSession = async (problemId: string, lessonId: string, index: number) => {
   await send(pinPath(problemId, { lessonId, index }), { method: 'DELETE' });
