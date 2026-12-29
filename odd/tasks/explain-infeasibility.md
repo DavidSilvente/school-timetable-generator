@@ -29,7 +29,7 @@ Non-goals: translating the import-time document validation messages (FR-7), prog
 ## Tasks
 
 - T1 S3, S6 engine: `PreValidator`. Route: worker (parallel with T3). Commit: `feat(engine): pre-validate problems before solving` ✓ (RED 18 of 21 failed; GREEN 21/21, soundness test ~8 s; all four InfeasibleInstances variants caught)
-- T2 S4, S6 backend. Route: worker after T1.
+- T2 S4, S6 backend. Route: worker after T1. Commit: `feat(app): refuse unsolvable problems and explain infeasible ones` ✓ (RED 9 of 70 failed; GREEN `./gradlew check`)
 - T3 S5, S6 frontend against S4. Route: worker (parallel with T1). Commit: `feat(frontend): explain failed checks and conflicts in Spanish` ✓ (RED 35 failed of 80; GREEN Vitest 80/80, lint, build)
 
 ## Log
@@ -38,3 +38,4 @@ Non-goals: translating the import-time document validation messages (FR-7), prog
 - L2 Decisions (agent): findings and conflict groups stay structured in engine and API and are rendered in Spanish by the UI, as Verifier violations are; checks must be sound (necessary conditions only), so a feasible problem never fails them; solves are refused with `422` when a check fails; the diagnosis runs automatically after an `INFEASIBLE` result.
 - L3 Frontend assumptions to check against T1/T2: SESSION_WITHOUT_START and PIN_* always carry `sessions`; PIN_UNAVAILABLE `slot` is the occupied unavailable Slot, PIN_DOES_NOT_FIT `slot` is the Pin's start; PIN_ROOM_INVALID's reason is derived from the document; BLOCK_WITHOUT_COMMON_START does not say which length fails.
 - L4 Worker decisions (T1), accepted: the frontend's field assumptions (L3) hold; one finding per cohort, per Pin and Teacher, per pair of Sessions and shared resource (lines may repeat for a Class group with several Divisions); PIN_ROOM_INVALID carries `required`/`available` only when the Room is too small; cohorts are re-derived in `validation` (a second copy of `SessionVariables`' rule, because validation must not depend on the OR-Tools package) — candidate for a shared model helper later.
+- L5 Worker decisions (T2), accepted: response order 404, then 400 (body, timeLimitSeconds), then 422; the diagnosis runs on the single solve thread (can delay the next solve up to 10 s); a diagnoser exception ends the solve as `failed`; the old "infeasible problem finishes without a timetable" test used a Teacher overload, now refused with 422, so it was replaced by an instance that passes the checks (two Teachers available only in the same Slot, one Class group): conflict {TEACHER_AVAILABILITY T1, T2, LESSON_LOAD L1, L2, CLASS_GROUP_CLASHES 1A}, minimal.
