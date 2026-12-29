@@ -30,9 +30,10 @@ Non-goals: translating the import-time document validation messages (FR-7), prog
 
 - T1 S3, S6 engine: `PreValidator`. Route: worker (parallel with T3).
 - T2 S4, S6 backend. Route: worker after T1.
-- T3 S5, S6 frontend against S4. Route: worker (parallel with T1).
+- T3 S5, S6 frontend against S4. Route: worker (parallel with T1). Commit: `feat(frontend): explain failed checks and conflicts in Spanish` ✓ (RED 35 failed of 80; GREEN Vitest 80/80, lint, build)
 
 ## Log
 
 - L1 (user, after the PRD status table and PR #6): "vamos con el fr3 y fr4".
 - L2 Decisions (agent): findings and conflict groups stay structured in engine and API and are rendered in Spanish by the UI, as Verifier violations are; checks must be sound (necessary conditions only), so a feasible problem never fails them; solves are refused with `422` when a check fails; the diagnosis runs automatically after an `INFEASIBLE` result.
+- L3 Frontend assumptions to check against T1/T2: SESSION_WITHOUT_START and PIN_* always carry `sessions`; PIN_UNAVAILABLE `slot` is the occupied unavailable Slot, PIN_DOES_NOT_FIT `slot` is the Pin's start; PIN_ROOM_INVALID's reason is derived from the document; BLOCK_WITHOUT_COMMON_START does not say which length fails.
