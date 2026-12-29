@@ -3,7 +3,7 @@
 Academic planning platform that generates, optimizes, edits and explains school
 timetables with a constraint solver (Google OR-Tools CP-SAT).
 
-Status: **walking skeleton in progress**. A web app imports a problem, generates a timetable, shows it as a grid, lets you move Sessions and verifies the result. There is no authentication.
+Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts.
 
 ## Run
 
@@ -74,7 +74,7 @@ WRITE_SAMPLE=true ./gradlew :engine:test --tests '*SampleExportTest' --rerun
 2. PRD — in progress
 3. Domain model + CP-SAT formalization, with the independent verifier as executable specification — done
 4. Engine spike against the acceptance criteria in ADR-0001 — done ([report](docs/spike-report.md))
-5. Walking skeleton: import → generate → view grid → move → verify — in progress
+5. Walking skeleton: import → generate → view grid → move → verify — done
 6. MVP iterations
 
 ADRs are written when each decision is made, not as a separate phase.

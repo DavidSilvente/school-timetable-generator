@@ -110,6 +110,8 @@ public final class SyntheticInstances {
   private final List<StudentGroup> studentSets = new ArrayList<>();
   private final List<Unit> units = new ArrayList<>();
   private int lessonCount;
+  // Per Class group, so a group's Lessons cycle through the Subjects.
+  private final Map<String, Integer> subjectTurns = new LinkedHashMap<>();
 
   private final Set<String> busy = new HashSet<>();
   private final Map<String, Set<Slot>> teaching = new LinkedHashMap<>();
@@ -232,9 +234,10 @@ public final class SyntheticInstances {
               .min(Comparator.comparingInt(x -> load[x]))
               .orElseThrow();
       load[g] += lengths.stream().mapToInt(Integer::intValue).sum();
+      int turn = subjectTurns.merge(groups.get(g), 1, Integer::sum) - 1;
       Draft lesson =
           draft(
-              subject != null ? subject : SUBJECTS.get(lessonCount % SUBJECTS.size()),
+              subject != null ? subject : SUBJECTS.get(turn % SUBJECTS.size()),
               List.of(groups.get(g)),
               Optional.ofNullable(roomType));
       units.add(new Unit(List.of(lesson), lengths, List.of(g), false));
