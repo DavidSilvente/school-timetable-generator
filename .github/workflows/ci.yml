@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ./gradlew check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      # Formatting, Error Prone, verifyFrameworkFree, engine and app tests (Testcontainers uses the
+      # runner's Docker), and the SPA's lint, tests and build with the Node that Gradle downloads.
+      - run: ./gradlew check
