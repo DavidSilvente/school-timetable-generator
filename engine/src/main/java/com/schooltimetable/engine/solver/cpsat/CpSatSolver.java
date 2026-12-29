@@ -4,6 +4,7 @@ import com.google.ortools.Loader;
 import com.google.ortools.sat.CpSolver;
 import com.google.ortools.sat.CpSolverStatus;
 import com.schooltimetable.engine.model.Problem;
+import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
@@ -24,33 +25,78 @@ public final class CpSatSolver implements Solver {
   public SolveResult solve(Problem problem, SolveOptions options) {
     long started = System.nanoTime();
     SolveResult greedy = warmStart(problem, options);
-    TimetableModel model = new TimetableModel(problem, greedy.timetable());
-    Duration remaining = options.timeLimit().minusNanos(System.nanoTime() - started);
+    boolean changesFirst = options.minimizeChangesFirst() && problem.reference().isPresent();
+    TimetableModel model = new TimetableModel(problem, greedy.timetable(), changesFirst);
+    SolveResult result =
+        changesFirst ? solveChangesFirst(model, options, started) : solve(model, options, started);
+    return betterOf(result, greedy);
+  }
+
+  /**
+   * Phase 1 minimizes the changed Sessions; phase 2 minimizes the weighted objective without
+   * exceeding that number. Both share the time limit, and the result is OPTIMAL only when both are.
+   */
+  private static SolveResult solveChangesFirst(
+      TimetableModel model, SolveOptions options, long started) {
+    model.minimizeChangesFirst();
+    CpSolver solver = solverFor(options, started);
+    SolveStatus fewest = run(solver, model);
+    if (!fewest.hasTimetable()) {
+      return SolveResult.without(fewest, elapsedSince(started));
+    }
+    Timetable found = model.timetable(solver);
+    long foundObjective = model.weightedObjective(solver);
+
+    model.minimizeObjectiveWithin(Math.round(solver.objectiveValue()), found);
+    SolveResult best = solve(model, options, started);
+    if (!best.status().hasTimetable()) {
+      // Phase 1 used up the time limit; its solution still stands.
+      return new SolveResult(
+          SolveStatus.FEASIBLE,
+          Optional.of(found),
+          OptionalLong.of(foundObjective),
+          best.elapsed());
+    }
+    return fewest == SolveStatus.OPTIMAL
+        ? best
+        : new SolveResult(SolveStatus.FEASIBLE, best.timetable(), best.objective(), best.elapsed());
+  }
+
+  private static SolveResult solve(TimetableModel model, SolveOptions options, long started) {
+    CpSolver solver = solverFor(options, started);
+    SolveStatus status = run(solver, model);
+    Duration elapsed = elapsedSince(started);
+    return status.hasTimetable()
+        ? new SolveResult(
+            status,
+            Optional.of(model.timetable(solver)),
+            OptionalLong.of(Math.round(solver.objectiveValue())),
+            elapsed)
+        : SolveResult.without(status, elapsed);
+  }
+
+  /** A CP-SAT solver limited to what is left of the time limit. */
+  private static CpSolver solverFor(SolveOptions options, long started) {
+    Duration remaining = options.timeLimit().minus(elapsedSince(started));
     CpSolver solver = new CpSolver();
     solver.getParameters().setMaxTimeInSeconds(Math.max(remaining.toNanos(), 0) / 1e9);
+    return solver;
+  }
 
+  private static SolveStatus run(CpSolver solver, TimetableModel model) {
     CpSolverStatus cpStatus = solver.solve(model.cpModel());
+    return switch (cpStatus) {
+      case OPTIMAL -> SolveStatus.OPTIMAL;
+      case FEASIBLE -> SolveStatus.FEASIBLE;
+      case INFEASIBLE -> SolveStatus.INFEASIBLE;
+      case UNKNOWN -> SolveStatus.UNKNOWN;
+      case MODEL_INVALID, UNRECOGNIZED ->
+          throw new IllegalStateException("CP-SAT " + cpStatus + ": " + model.cpModel().validate());
+    };
+  }
 
-    SolveStatus status =
-        switch (cpStatus) {
-          case OPTIMAL -> SolveStatus.OPTIMAL;
-          case FEASIBLE -> SolveStatus.FEASIBLE;
-          case INFEASIBLE -> SolveStatus.INFEASIBLE;
-          case UNKNOWN -> SolveStatus.UNKNOWN;
-          case MODEL_INVALID, UNRECOGNIZED ->
-              throw new IllegalStateException(
-                  "CP-SAT " + cpStatus + ": " + model.cpModel().validate());
-        };
-    Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
-    SolveResult result =
-        status.hasTimetable()
-            ? new SolveResult(
-                status,
-                Optional.of(model.timetable(solver)),
-                OptionalLong.of(Math.round(solver.objectiveValue())),
-                elapsed)
-            : SolveResult.without(status, elapsed);
-    return betterOf(result, greedy);
+  private static Duration elapsedSince(long started) {
+    return Duration.ofNanos(System.nanoTime() - started);
   }
 
   /**

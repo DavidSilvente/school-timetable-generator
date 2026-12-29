@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 class CpSatSolverTest {
 
   private static final SolveOptions OPTIONS = new SolveOptions(Duration.ofSeconds(10));
+  private static final SolveOptions REGENERATE = new SolveOptions(Duration.ofSeconds(10), true);
 
   // H1
 
@@ -391,6 +392,78 @@ class CpSatSolverTest {
     assertThat(assignments(result)).containsExactly(at("L1", 0, 0, 1), at("L2", 0, 0, 0));
   }
 
+  // Minimal changes first
+
+  @Test
+  void withAnUnchangedProblemRegenerationChangesNoSession() {
+    Assignment first = at("L1", 0, 0, 0, "R2");
+    Assignment second = at("L2", 0, 0, 3, "R1");
+    Problem problem =
+        problem()
+            .grid(grid(1, 4))
+            .teacher("T")
+            .classGroup("A", 20)
+            .classGroup("B", 20)
+            .room("R1", 30, "lab")
+            .room("R2", 30, "lab")
+            .lesson("L1", List.of("T"), List.of("A"), List.of(1), "lab")
+            .lesson("L2", List.of("T"), List.of("B"), List.of(1), "lab")
+            .reference(first, second)
+            .weights(5, 0, 0, 0)
+            .build();
+    assertThat(TimetableVerifier.verify(problem, problem.reference().orElseThrow()).violations())
+        .isEmpty();
+
+    SolveResult regenerated = solved(problem, REGENERATE);
+
+    assertThat(assignments(regenerated)).containsExactly(first, second);
+    assertThat(regenerated.status()).isEqualTo(SolveStatus.OPTIMAL);
+    assertThat(regenerated.objective()).hasValue(10);
+    assertThat(assignments(optimal(problem, 0))).isNotEqualTo(List.of(first, second));
+  }
+
+  @Test
+  void pinnedSessionsNeverMove() {
+    ProblemBuilder builder =
+        problem()
+            .grid(grid(1, 6))
+            .teacher("T")
+            .classGroup("A", 20)
+            .classGroup("B", 20)
+            .classGroup("C", 20)
+            .lesson("L1", "T", "A", 1)
+            .lesson("L2", "T", "B", 1)
+            .lesson("L3", "T", "C", 1)
+            .reference(at("L1", 0, 0, 0), at("L2", 0, 0, 2), at("L3", 0, 0, 5))
+            .pin("L1", 0, 0, 2)
+            .weights(5, 0, 0, 1);
+
+    SolveResult regenerated = solved(builder.build(), REGENERATE);
+
+    // L1 moves to its Pin and displaces L2; L3 stays, although moving it too would close the gap.
+    assertThat(assignments(regenerated)).contains(at("L1", 0, 0, 2), at("L3", 0, 0, 5));
+    assertThat(assignments(regenerated)).doesNotContain(at("L2", 0, 0, 2));
+    assertThat(regenerated.status()).isEqualTo(SolveStatus.OPTIMAL);
+    assertThat(regenerated.objective()).hasValue(5 + 2);
+    optimal(builder.build(), 3);
+  }
+
+  @Test
+  void withoutAReferenceMinimizingChangesFirstHasNoEffect() {
+    Problem problem =
+        twoGroupsOneTeacher(grid(1, 4))
+            .pin("L1", 0, 0, 0)
+            .pin("L2", 0, 0, 3)
+            .weights(5, 0, 0, 1)
+            .build();
+    SolveResult plain = optimal(problem, 10);
+
+    SolveResult regenerated = solved(problem, REGENERATE);
+
+    assertThat(regenerated.status()).isEqualTo(plain.status());
+    assertThat(regenerated.objective()).isEqualTo(plain.objective());
+  }
+
   // fixtures
 
   private static ProblemBuilder twoGroupsOneTeacher(TimeGrid grid) {
@@ -528,7 +601,11 @@ class CpSatSolverTest {
   }
 
   private static SolveResult solved(Problem problem) {
-    SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
+    return solved(problem, OPTIONS);
+  }
+
+  private static SolveResult solved(Problem problem, SolveOptions options) {
+    SolveResult result = new CpSatSolver().solve(problem, options);
     assertThat(result.status()).isIn(SolveStatus.OPTIMAL, SolveStatus.FEASIBLE);
     VerificationReport report = TimetableVerifier.verify(problem, result.timetable().orElseThrow());
     assertThat(report.violations()).isEmpty();

@@ -40,13 +40,18 @@ final class TimetableModel {
   private final Map<SessionId, Vars> vars;
   private final LinearExprBuilder objective = LinearExpr.newBuilder();
   private final BoolVar never;
+  private final boolean countChanges;
+  private final LinearExprBuilder changedCount = LinearExpr.newBuilder();
 
   /**
    * @param warmStart the solution hint when the Problem has no Reference timetable (the Reference
    *     is always the hint when present)
+   * @param countChanges whether the changed Sessions are counted even when their weight is 0, as
+   *     {@link #minimizeChangesFirst()} needs
    */
-  TimetableModel(Problem problem, Optional<Timetable> warmStart) {
+  TimetableModel(Problem problem, Optional<Timetable> warmStart, boolean countChanges) {
     this.problem = problem;
+    this.countChanges = countChanges;
     this.grid = problem.timeGrid();
     this.never = model.newBoolVar("never");
     model.addEquality(never, 0);
@@ -66,6 +71,27 @@ final class TimetableModel {
 
   CpModel cpModel() {
     return model;
+  }
+
+  /** Replaces the weighted objective with the number of changed Sessions. */
+  void minimizeChangesFirst() {
+    model.minimize(changedCount);
+  }
+
+  /**
+   * Restores the weighted objective, keeping at most {@code changes} changed Sessions and hinting
+   * {@code found}.
+   */
+  void minimizeObjectiveWithin(long changes, Timetable found) {
+    model.addLessOrEqual(changedCount, changes);
+    model.clearHints();
+    addHints(found);
+    model.minimize(objective);
+  }
+
+  /** The weighted S1–S4 sum of the solution {@code solver} found, whatever it minimized. */
+  long weightedObjective(CpSolver solver) {
+    return solver.value(objective);
   }
 
   Timetable timetable(CpSolver solver) {
@@ -298,7 +324,7 @@ final class TimetableModel {
 
   private void addChange(Vars v, Assignment before) {
     int weight = problem.weights().changes();
-    if (weight == 0) {
+    if (weight == 0 && !countChanges) {
       return;
     }
     List<BoolVar> kept = new ArrayList<>();
@@ -315,6 +341,7 @@ final class TimetableModel {
       }
     }
     if (!possible) {
+      changedCount.add(1);
       objective.add(weight);
       return;
     }
@@ -327,6 +354,7 @@ final class TimetableModel {
       anyLost[i] = kept.get(i).not();
     }
     model.addBoolOr(anyLost).onlyEnforceIf(changed);
+    changedCount.add(changed);
     objective.addTerm(changed, weight);
   }
 }
