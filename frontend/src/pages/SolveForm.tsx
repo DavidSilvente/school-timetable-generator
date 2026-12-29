@@ -1,5 +1,13 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
-import { ApiError, watchSolve, type Conflict, type Finding, type ProblemDocument } from '../api';
+import {
+  ApiError,
+  cancelSolve,
+  watchSolve,
+  type Conflict,
+  type Finding,
+  type ProblemDocument,
+  type Progress,
+} from '../api';
 import { describeConflictGroup, describeFinding } from '../conflicts';
 import { errorText } from '../useLoad';
 
@@ -32,6 +40,11 @@ function OutcomeAlert({ outcome, document }: { outcome: Outcome; document: Probl
   );
 }
 
+function progressLine({ objective, solutions, elapsedMillis }: Progress) {
+  const count = `${solutions} ${solutions === 1 ? 'solución' : 'soluciones'}`;
+  return `Mejor solución: penalización ${objective} (${count}, ${Math.floor(elapsedMillis / 1000)} s)`;
+}
+
 interface Props {
   document: ProblemDocument;
   submitLabel: string;
@@ -45,15 +58,24 @@ export function SolveForm({ document, submitLabel, busyLabel, start }: Props) {
   const [solving, setSolving] = useState(false);
   const [solveId, setSolveId] = useState<string>();
   const [outcome, setOutcome] = useState<Outcome>();
+  const [progress, setProgress] = useState<Progress>();
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string>();
 
   useEffect(() => {
     if (!solveId) return;
     return watchSolve(solveId, (event) => {
+      if (event.type === 'progress') {
+        setProgress(event);
+        return;
+      }
       setSolving(false);
       if (event.type === 'failed') {
         setOutcome({ message: event.detail });
       } else if (event.timetableId) {
         window.location.hash = `#/timetables/${event.timetableId}`;
+      } else if (event.cancelled) {
+        setOutcome({ message: 'Se detuvo antes de encontrar un horario.' });
       } else if (event.status === 'INFEASIBLE' && event.conflict) {
         setOutcome({ conflict: event.conflict });
       } else {
@@ -66,12 +88,27 @@ export function SolveForm({ document, submitLabel, busyLabel, start }: Props) {
     event.preventDefault();
     setSolving(true);
     setOutcome(undefined);
+    setSolveId(undefined);
+    setProgress(undefined);
+    setStopping(false);
+    setStopError(undefined);
     try {
       setSolveId((await start(Number(timeLimit))).solveId);
     } catch (error) {
       setSolving(false);
       const findings = error instanceof ApiError ? error.findings : undefined;
       setOutcome(findings ? { findings } : { message: errorText(error) });
+    }
+  }
+
+  async function stop(id: string) {
+    setStopping(true);
+    setStopError(undefined);
+    try {
+      await cancelSolve(id);
+    } catch (error) {
+      setStopping(false);
+      setStopError(errorText(error));
     }
   }
 
@@ -95,7 +132,18 @@ export function SolveForm({ document, submitLabel, busyLabel, start }: Props) {
           {submitLabel}
         </button>
       </form>
-      {solving && <p role="status">{busyLabel}</p>}
+      {solving && (
+        <>
+          <p role="status">{busyLabel}</p>
+          {progress && <p>{progressLine(progress)}</p>}
+          {solveId && (
+            <button type="button" disabled={stopping} onClick={() => void stop(solveId)}>
+              {stopping ? 'Deteniendo…' : 'Detener'}
+            </button>
+          )}
+          {stopError && <p role="alert">{stopError}</p>}
+        </>
+      )}
       {outcome && <OutcomeAlert outcome={outcome} document={document} />}
     </>
   );
