@@ -32,6 +32,8 @@ public class TimetableEntity {
   @Column(name = "based_on")
   private UUID basedOn;
 
+  private String name;
+
   @Column(name = "created_at")
   private Instant createdAt;
 
@@ -43,12 +45,14 @@ public class TimetableEntity {
       SolveStatus solverStatus,
       String assignments,
       UUID basedOn,
+      String name,
       Instant createdAt) {
     this.id = id;
     this.problemId = problemId;
     this.solverStatus = solverStatus;
     this.assignments = assignments;
     this.basedOn = basedOn;
+    this.name = name;
     this.createdAt = createdAt;
   }
 
@@ -74,6 +78,10 @@ public class TimetableEntity {
 
   public UUID getBasedOn() {
     return basedOn;
+  }
+
+  public String getName() {
+    return name;
   }
 
   public Instant getCreatedAt() {

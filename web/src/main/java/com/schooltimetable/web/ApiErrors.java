@@ -27,6 +27,10 @@ final class ApiErrors {
     return error(HttpStatus.BAD_REQUEST, "Petición no válida", detail, null);
   }
 
+  static ErrorResponseException conflict(String detail) {
+    return error(HttpStatus.CONFLICT, "Conflicto", detail, null);
+  }
+
   static ErrorResponseException unsolvable(List<Finding> findings) {
     ErrorResponseException error =
         error(

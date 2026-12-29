@@ -2,13 +2,19 @@ package com.schooltimetable.app;
 
 import static com.schooltimetable.app.ProblemApiTest.assertProblem;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.IOException;
 import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 
 class TimetableApiTest extends ApiTest {
@@ -433,6 +439,198 @@ class TimetableApiTest extends ApiTest {
   void regeneratingAnUnknownTimetableIsNotFound() throws Exception {
     assertNotFound(
         post("/api/timetables/" + UUID.randomUUID() + "/regenerations", "{}"), "horario");
+  }
+
+  @Test
+  void aSavedVersionCopiesItsSourceUnderATrimmedName() throws Exception {
+    String problemId = importProblem(GAPS_COST_MORE_THAN_A_CHANGE);
+    String original = timetableWithATeacherGap(problemId);
+    String source = regenerate(original);
+    put("/api/timetables/" + source + "/assignments/L2/0", "{\"day\": 1, \"period\": 1}");
+    JsonNode before = tree(get("/api/timetables/" + source));
+    assertThat(before.get("name").isNull()).isTrue();
+    assertThat(before.at("/report/softScore/byConstraint/CHANGES").asInt()).isEqualTo(2);
+
+    HttpResponse<String> created =
+        post("/api/timetables/" + source + "/versions", "{\"name\": \"  Borrador 1  \"}");
+
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+    JsonNode version = tree(created);
+    String id = version.get("id").asString();
+    assertThat(id).isNotEqualTo(source);
+    assertThat(version.get("name").asString()).isEqualTo("Borrador 1");
+    for (String field : List.of("problemId", "solverStatus", "assignments", "basedOn", "report")) {
+      assertThat(version.get(field)).as(field).isEqualTo(before.get(field));
+    }
+    assertThat(tree(get("/api/timetables/" + id))).isEqualTo(version);
+    assertThat(tree(get("/api/timetables/" + source))).isEqualTo(before);
+    JsonNode list = tree(get("/api/problems/" + problemId + "/timetables"));
+    assertThat(list.size()).isEqualTo(3);
+    assertThat(list.get(0).get("id").asString()).isEqualTo(id);
+    assertThat(list.get(0).get("name").asString()).isEqualTo("Borrador 1");
+    assertThat(list.get(0).get("createdAt")).isNotEqualTo(list.get(1).get("createdAt"));
+    assertThat(list.get(1).has("name")).isTrue();
+    assertThat(list.get(1).get("name").isNull()).isTrue();
+  }
+
+  @Test
+  void aVersionCanBeSavedAgainWithARepeatedNameOfUpToAHundredCharacters() throws Exception {
+    String problemId = importProblem();
+    String source = solvedTimetable(problemId);
+    String name = "x".repeat(100);
+
+    String first = version(source, " " + name + " ");
+    String second = version(first, name);
+
+    assertThat(second).isNotEqualTo(first);
+    assertThat(tree(get("/api/timetables/" + second)).get("name").asString()).isEqualTo(name);
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isEqualTo(3);
+  }
+
+  static Stream<Arguments> invalidVersionNames() {
+    String missing = "Falta el campo obligatorio name.";
+    return Stream.of(
+        arguments("{}", missing),
+        arguments("{\"name\": null}", missing),
+        arguments("{\"name\": \"\"}", missing),
+        arguments("{\"name\": \"   \"}", missing),
+        arguments(
+            "{\"name\": \"" + "x".repeat(101) + "\"}",
+            "El nombre no puede tener más de 100 caracteres."));
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidVersionNames")
+  void anInvalidVersionNameIsRejectedAndStoresNothing(String body, String detail) throws Exception {
+    String problemId = importProblem();
+    String source = solvedTimetable(problemId);
+
+    HttpResponse<String> response = post("/api/timetables/" + source + "/versions", body);
+
+    assertProblem(response, 400, "Petición no válida", detail);
+    assertThat(tree(response).get("detail").asString()).isEqualTo(detail);
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isEqualTo(1);
+  }
+
+  @Test
+  void aSavedVersionCannotBeModified() throws Exception {
+    String path = "/api/timetables/" + version(solvedTimetable(importProblem()), "Final");
+    String before = get(path).body();
+
+    HttpResponse<String> response = put(path + "/assignments/L2/0", "{\"day\": 0, \"period\": 2}");
+
+    assertProblem(response, 409, "Conflicto", "Las versiones guardadas no se pueden modificar.");
+    assertThat(tree(response).get("detail").asString())
+        .isEqualTo("Las versiones guardadas no se pueden modificar.");
+    assertThat(get(path).body()).isEqualTo(before);
+  }
+
+  @Test
+  void regeneratingAVersionCreatesAWorkingTimetableBasedOnIt() throws Exception {
+    String version = version(solvedTimetable(importProblem()), "Final");
+
+    String id = regenerate(version);
+
+    JsonNode after = tree(get("/api/timetables/" + id));
+    assertThat(after.get("basedOn").asString()).isEqualTo(version);
+    assertThat(after.get("name").isNull()).isTrue();
+    assertThat(
+            put("/api/timetables/" + id + "/assignments/L2/0", "{\"day\": 0, \"period\": 0}")
+                .statusCode())
+        .isEqualTo(200);
+  }
+
+  /** Names that need quoting, and Lessons listing Teachers and Student sets out of id order. */
+  private static final String CSV_PROBLEM =
+      """
+      {
+        "name": "IES CSV",
+        "grid": {"days": ["Lunes", "Martes"],
+                 "periods": [{"label": "1ª", "breakAfter": false}, {"label": "2ª", "breakAfter": false},
+                             {"label": "3ª", "breakAfter": false}]},
+        "teachers": [{"id": "T1", "name": "Ana García"}, {"id": "T2", "name": "Luis \\"Lucho\\" Pérez"},
+                     {"id": "T3", "name": "Marta\\rRuiz"}, {"id": "T4", "name": "Eva Gil"}],
+        "studentSets": [{"id": "1A", "name": "1º ESO A", "size": 25},
+                        {"id": "1B", "name": "1º ESO B", "size": 24},
+                        {"id": "1C", "name": "1º ESO C", "size": 23},
+                        {"id": "1D", "name": "1º ESO D", "size": 22}],
+        "rooms": [{"id": "LAB1", "name": "Laboratorio; planta 1", "capacity": 60, "type": "lab"}],
+        "subjects": [{"id": "MAT", "name": "Matemáticas"}, {"id": "LEN", "name": "Lengua"},
+                     {"id": "EF", "name": "Educación\\nFísica"}],
+        "lessons": [
+          {"id": "L1", "subjectId": "MAT", "teacherIds": ["T1"], "studentSetIds": ["1A"],
+           "sessionLengths": [2], "roomType": "lab"},
+          {"id": "L2", "subjectId": "LEN", "teacherIds": ["T2", "T1"], "studentSetIds": ["1B", "1A"],
+           "sessionLengths": [2, 1]},
+          {"id": "L4", "subjectId": "EF", "teacherIds": ["T4"], "studentSetIds": ["1D"],
+           "sessionLengths": [1]},
+          {"id": "L3", "subjectId": "EF", "teacherIds": ["T3"], "studentSetIds": ["1C"],
+           "sessionLengths": [1]}
+        ]
+      }
+      """;
+
+  @Test
+  void exportsOneSortedCsvLinePerSession() throws Exception {
+    String id = solvedTimetable(importProblem(CSV_PROBLEM));
+    String path = "/api/timetables/" + id + "/assignments/";
+    put(path + "L1/0", "{\"day\": 1, \"period\": 1, \"roomId\": \"LAB1\"}");
+    put(path + "L2/1", "{\"day\": 0, \"period\": 0}");
+    put(path + "L2/0", "{\"day\": 0, \"period\": 0}");
+    put(path + "L4/0", "{\"day\": 0, \"period\": 0}");
+    put(path + "L3/0", "{\"day\": 0, \"period\": 0}");
+    // Lines end in CRLF; the line feed inside a quoted Subject name is bare.
+    String csv =
+        """
+        \uFEFFDía;Franja;Asignatura;Grupos;Profesores;Aula\r
+        Lunes;1ª;"Educación
+        Física";1º ESO C;"Marta\rRuiz";\r
+        Lunes;1ª;"Educación
+        Física";1º ESO D;Eva Gil;\r
+        Lunes;1ª – 2ª;Lengua;1º ESO B, 1º ESO A;"Luis ""Lucho"" Pérez, Ana García";\r
+        Lunes;1ª;Lengua;1º ESO B, 1º ESO A;"Luis ""Lucho"" Pérez, Ana García";\r
+        Martes;2ª – 3ª;Matemáticas;1º ESO A;Ana García;"Laboratorio; planta 1"\r
+        """;
+
+    for (String timetable : List.of(id, version(id, "Final"))) {
+      HttpResponse<String> response = get("/api/timetables/" + timetable + "/export.csv");
+
+      assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+      assertThat(response.headers().firstValue("Content-Type")).hasValue("text/csv;charset=UTF-8");
+      assertThat(response.headers().firstValue("Content-Disposition"))
+          .hasValue("attachment; filename=\"horario.csv\"");
+      assertThat(response.body()).isEqualTo(csv);
+    }
+  }
+
+  @Test
+  void exportsASessionThatOverflowsTheDayInAnUnknownRoom() throws Exception {
+    String id = solvedTimetable(importProblem(CSV_PROBLEM));
+    put(
+        "/api/timetables/" + id + "/assignments/L1/0",
+        "{\"day\": 1, \"period\": 2, \"roomId\": \"NOPE\"}");
+
+    HttpResponse<String> response = get("/api/timetables/" + id + "/export.csv");
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    assertThat(response.body()).contains("\r\nMartes;3ª;Matemáticas;1º ESO A;Ana García;\r\n");
+  }
+
+  @Test
+  void versionsAndExportsOfAnUnknownTimetableAreNotFound() throws Exception {
+    String path = "/api/timetables/" + UUID.randomUUID();
+
+    assertNotFound(post(path + "/versions", "{\"name\": \"Final\"}"), "No existe el horario");
+    assertNotFound(get(path + "/export.csv"), "No existe el horario");
+  }
+
+  private String version(String timetableId, String name) throws IOException, InterruptedException {
+    HttpResponse<String> created =
+        post(
+            "/api/timetables/" + timetableId + "/versions",
+            JSON.writeValueAsString(Map.of("name", name)));
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+    return tree(created).get("id").asString();
   }
 
   private String importProblem(String document) throws IOException, InterruptedException {

@@ -12,14 +12,17 @@ import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import com.schooltimetable.web.TimetableStore.StoredTimetable;
 import com.schooltimetable.web.TimetableStore.TimetableSummary;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,13 +38,18 @@ class TimetableController {
 
   record Move(Integer day, Integer period, String roomId) {}
 
+  record NewVersion(String name) {}
+
+  private static final int MAX_NAME_LENGTH = 100;
+
   record TimetableView(
       UUID id,
       UUID problemId,
       SolveStatus solverStatus,
       List<AssignmentDoc> assignments,
       Report report,
-      UUID basedOn) {}
+      UUID basedOn,
+      String name) {}
 
   record Report(boolean feasible, List<Violation> violations, Score softScore) {}
 
@@ -88,6 +96,40 @@ class TimetableController {
     return new SolveController.Accepted(solves.start(source.problemId(), id, problem, options));
   }
 
+  /** Saves a named, read-only copy of a Timetable. */
+  @PostMapping(value = "/timetables/{id}/versions", consumes = MediaType.APPLICATION_JSON_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  TimetableView saveVersion(@PathVariable UUID id, @RequestBody(required = false) byte[] body) {
+    StoredTimetable source = require(id);
+    NewVersion version = json.read(body == null ? new byte[0] : body, NewVersion.class);
+    String name = version.name() == null ? "" : version.name().strip();
+    if (name.isEmpty()) {
+      throw ApiErrors.badRequest("Falta el campo obligatorio name.");
+    }
+    if (name.length() > MAX_NAME_LENGTH) {
+      throw ApiErrors.badRequest(
+          "El nombre no puede tener más de " + MAX_NAME_LENGTH + " caracteres.");
+    }
+    UUID versionId =
+        store.create(
+            source.problemId(),
+            source.solverStatus(),
+            source.assignments(),
+            source.basedOn(),
+            name);
+    return get(versionId);
+  }
+
+  @GetMapping("/timetables/{id}/export.csv")
+  ResponseEntity<byte[]> export(@PathVariable UUID id) {
+    StoredTimetable timetable = require(id);
+    byte[] csv = TimetableCsv.write(problems.model(timetable.problemId()), assignments(timetable));
+    return ResponseEntity.ok()
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"horario.csv\"")
+        .body(csv);
+  }
+
   @PutMapping(
       value = "/timetables/{id}/assignments/{lessonId}/{index}",
       consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -97,6 +139,9 @@ class TimetableController {
       @PathVariable int index,
       @RequestBody(required = false) byte[] body) {
     StoredTimetable timetable = require(id);
+    if (timetable.name() != null) {
+      throw ApiErrors.conflict("Las versiones guardadas no se pueden modificar.");
+    }
     Problem problem = problemOf(timetable);
     SessionId session = new SessionId(lessonId, index);
     if (problem.session(session).isEmpty()) {
@@ -161,6 +206,7 @@ class TimetableController {
                         v.constraint(), v.sessions(), v.resourceIds(), v.slot().orElse(null)))
                 .toList(),
             new Score(report.softScore().total(), byConstraint)),
-        timetable.basedOn());
+        timetable.basedOn(),
+        timetable.name());
   }
 }
