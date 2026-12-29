@@ -28,14 +28,16 @@ Non-goals of the spike: progress events and cancellation (FR-6), pre-validation 
 
 ## Tasks
 
-- T1 S2, S3: OR-Tools dependency, native smoke test, solver contract. Route: inline. Risk: item 5 (new native dependency), own commit.
-- T2 S4: CP-SAT model, both encodings. Route: worker (writer rule: independent of T3/T4).
-- T3 S5: greedy baseline. Route: worker (parallel with T2, T4).
-- T4 S6: synthetic instance generator. Route: worker (parallel with T2, T3).
-- T5 S7: diagnosis mode. Route: after T2 and T4.
-- T6 S8, S1: benchmark, `docs/spike-report.md`, ADR-0001 status. Route: after T2–T5.
+- T1 S2, S3: OR-Tools dependency, native smoke test, solver contract. Route: inline. Risk: item 5 (new native dependency), own commit. Commit: 1ccec2d ✓ (`:engine:check`, smoke test 1/1, SolveResultTest 3/3; native-access warning removed with `--enable-native-access=ALL-UNNAMED` on tests)
+- T2 S4: CP-SAT model, both encodings. Route: worker (writer rule: independent of T3/T4). Commit: 90864e9 ✓ (RED: stub returning UNKNOWN, 55/55 failed; GREEN: `:engine:check` 196 tests, 0 failed; CpSatSolverTest 54 cases over both encodings, property test 40 seeded problems in 21 s)
+- T3 S5: greedy baseline. Route: worker (parallel with T2, T4). Commit: 92cfccb ✓ (RED: stub returning UNKNOWN, 17 tests, 14 failed; GREEN: 17/17; random reference-sized instance FEASIBLE in ~0.25 s)
+- T4 S6: synthetic instance generator. Route: worker (parallel with T2, T3). Commit: 61915e3 ✓ (fixtures with their tests, no meaningful RED; GREEN: 20/20). Reference shape: 66 Teachers, 21 Class groups, 225 Lessons, 394 Sessions, 439 Session periods, 15 Blocks, 79 Subgroups, 45 Doubles, 40 Room-typed Lessons; Teacher load 6–7.
+- T5 S7: diagnosis mode. Route: worker (parallel with T6, after T2 and T4).
+- T6 S8, S1: benchmark, `docs/spike-report.md`, ADR-0001 status. Route: worker for benchmark and report (parallel with T5); ADR-0001 and formalization §6 inline after both.
 
 ## Log
 
 - L1 (user): "empieza con el paso 4, el prototipo del motor".
 - L2 Decisions (agent, from the documents): the spike code is the first version of the engine's solver package, not throwaway; the benchmark runs outside `check`; in the reference instance an XHSTT "event" is a Lesson (225 events, 439 total duration), so it has ~225 Lessons and more Sessions than the "about 225 Sessions" of `docs/formalization.md` §6, which T6 corrects with the measured size.
+- L3 Worker decisions (T3/T4), accepted: greedy forces a pinned start on every Lesson of its Block, pairs remaining Sessions k-th with Doubles first, places Pins without Room choice first; infeasible variants: Pin clash, Block moved to two dedicated Teachers with disjoint availability, a Teacher whose load fits the count but has no two consecutive free Periods for a Double, Room demand 36 periods for 35 Room-Slots. Core minimality is checked by T5. Slice: past ~400 lines after 3 commits; delivery shape is the owner's choice when publishing.
+- L4 Worker decisions (T2), accepted: gap, spread and change auxiliaries are exact equalities so `objective` equals the Verifier total also for FEASIBLE; a Reference Room that is not eligible costs 1 in S4; H9 without symmetry breaking; CP-SAT default `num_workers`. Not covered by tests: UNKNOWN and MODEL_INVALID (no deterministic trigger).
