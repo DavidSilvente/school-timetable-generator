@@ -17,9 +17,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,6 +56,23 @@ class ProblemController {
   ResponseEntity<Created> create(@RequestBody(required = false) byte[] body) {
     ProblemDocument document = json.read(body == null ? new byte[0] : body, ProblemDocument.class);
     validate(document);
+    return stored(document);
+  }
+
+  @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  ResponseEntity<Created> importCsv(
+      @RequestParam(required = false) String name,
+      @RequestParam(required = false) List<MultipartFile> files,
+      @RequestHeader(name = "Sec-Fetch-Site", required = false) String site) {
+    // A form of another site reaches this without a CORS preflight, unlike the JSON import.
+    if (site != null && !site.equals("same-origin") && !site.equals("none")) {
+      throw ApiErrors.forbidden("No se permite importar desde otro sitio.");
+    }
+    String problemName = TimetableController.requiredName(name);
+    return stored(CsvImport.read(problemName, files == null ? List.of() : files));
+  }
+
+  private ResponseEntity<Created> stored(ProblemDocument document) {
     UUID id = store.create(document.name(), json.write(document));
     return ResponseEntity.created(URI.create("/api/problems/" + id))
         .body(new Created(id, document.name()));

@@ -1,0 +1,31 @@
+﻿id;name;size;parentId;division
+1A;1º ESO A;28;;
+1B;1º ESO B;28;;
+1C;1º ESO C;25;;
+2A;2º ESO A;24;;
+2B;2º ESO B;30;;
+2C;2º ESO C;30;;
+1A-opt1;1º A Optativa 1;9;1A;optativa
+1B-opt1;1º B Optativa 1;9;1B;optativa
+1C-opt1;1º C Optativa 1;8;1C;optativa
+1A-opt2;1º A Optativa 2;9;1A;optativa
+1B-opt2;1º B Optativa 2;9;1B;optativa
+1C-opt2;1º C Optativa 2;8;1C;optativa
+1A-opt3;1º A Optativa 3;9;1A;optativa
+1B-opt3;1º B Optativa 3;9;1B;optativa
+1C-opt3;1º C Optativa 3;8;1C;optativa
+2A-opt1;2º A Optativa 1;8;2A;optativa
+2B-opt1;2º B Optativa 1;10;2B;optativa
+2C-opt1;2º C Optativa 1;10;2C;optativa
+2A-opt2;2º A Optativa 2;8;2A;optativa
+2B-opt2;2º B Optativa 2;10;2B;optativa
+2C-opt2;2º C Optativa 2;10;2C;optativa
+2A-opt3;2º A Optativa 3;8;2A;optativa
+2B-opt3;2º B Optativa 3;10;2B;optativa
+2C-opt3;2º C Optativa 3;10;2C;optativa
+1A-labA;1º A Prácticas A;14;1A;laboratorio
+1A-labB;1º A Prácticas B;14;1A;laboratorio
+2A-labA;2º A Prácticas A;12;2A;laboratorio
+2A-labB;2º A Prácticas B;12;2A;laboratorio
+1B-labA;1º B Prácticas A;14;1B;laboratorio
+1B-labB;1º B Prácticas B;14;1B;laboratorio

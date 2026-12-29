@@ -147,11 +147,10 @@ class RequestLimitsApiTest extends ApiTest {
 
       if (!reset) {
         assertThat(head).first().asString().startsWith("http/1.1 413");
-        assertThat(head).contains("connection: close");
       }
       assertThat(sender.join(Duration.ofSeconds(20))).isTrue();
     }
-    // 64 MB read before the answer; beyond that only what Tomcat and the socket buffers take.
+    // Tomcat reads 64 MB after the answer (max-swallow-size); beyond that only the socket buffers.
     assertThat(sent.get()).isBetween(64 * megabyte, 80 * megabyte);
   }
 

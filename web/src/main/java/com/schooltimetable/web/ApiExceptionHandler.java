@@ -7,12 +7,15 @@ import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /** Puts the framework's own errors in Spanish too. */
@@ -48,7 +51,17 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
               spanish(
                   status,
                   "Tipo de contenido no admitido",
-                  "El cuerpo debe enviarse como application/json.");
+                  ex instanceof HttpMediaTypeNotSupportedException unsupported
+                          && unsupported
+                              .getSupportedMediaTypes()
+                              .contains(MediaType.MULTIPART_FORM_DATA)
+                      ? "El cuerpo debe enviarse como application/json o multipart/form-data."
+                      : "El cuerpo debe enviarse como application/json.");
+          case CONTENT_TOO_LARGE ->
+              spanish(
+                  status,
+                  "Petición demasiado grande",
+                  "La petición supera el tamaño máximo de 5 MB.");
           case NOT_ACCEPTABLE ->
               spanish(status, "Formato no disponible", "La respuesta solo está en JSON.");
           default ->
@@ -57,6 +70,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                   : spanish(status, "Petición no válida", "La petición no se puede procesar.");
         };
     return super.handleExceptionInternal(ex, problem, headers, status, request);
+  }
+
+  /** A multipart body that cannot be read. */
+  @ExceptionHandler(MultipartException.class)
+  ResponseEntity<Object> handleUnreadableMultipart(MultipartException ex, WebRequest request) {
+    return handleExceptionInternal(ex, null, new HttpHeaders(), HttpStatus.BAD_REQUEST, request);
   }
 
   @ExceptionHandler(RuntimeException.class)
