@@ -1,5 +1,6 @@
 package com.schooltimetable.web;
 
+import com.schooltimetable.engine.solver.SolveOptions;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
@@ -37,6 +38,12 @@ class SolveController {
   @ResponseStatus(HttpStatus.ACCEPTED)
   Accepted solve(@PathVariable UUID id, @RequestBody(required = false) byte[] body) {
     var problem = problems.model(id);
+    var options = new SolveOptions(timeLimit(json, body));
+    return new Accepted(solves.start(id, null, problem, options));
+  }
+
+  /** The time limit of a solve request body, which is optional. */
+  static Duration timeLimit(JsonBodies json, byte[] body) {
     Integer requested =
         body == null || body.length == 0
             ? null
@@ -45,7 +52,7 @@ class SolveController {
     if (seconds < 1 || seconds > 120) {
       throw ApiErrors.invalidDocument("timeLimitSeconds debe estar entre 1 y 120.");
     }
-    return new Accepted(solves.start(id, problem, Duration.ofSeconds(seconds)));
+    return Duration.ofSeconds(seconds);
   }
 
   @GetMapping(value = "/solves/{solveId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

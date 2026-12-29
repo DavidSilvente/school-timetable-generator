@@ -9,12 +9,17 @@ import java.util.UUID;
 /** Storage of Timetables as JSON documents of Assignments, implemented outside this module. */
 public interface TimetableStore {
 
-  record TimetableSummary(UUID id, SolveStatus solverStatus, Instant createdAt) {}
+  record TimetableSummary(UUID id, SolveStatus solverStatus, Instant createdAt, UUID basedOn) {}
 
-  record StoredTimetable(UUID id, UUID problemId, SolveStatus solverStatus, String assignments) {}
+  record StoredTimetable(
+      UUID id, UUID problemId, SolveStatus solverStatus, String assignments, UUID basedOn) {}
 
-  /** Stores a new Timetable and returns its id. */
-  UUID create(UUID problemId, SolveStatus solverStatus, String assignments);
+  /**
+   * Stores a new Timetable and returns its id.
+   *
+   * @param basedOn the Timetable it was regenerated from, or null
+   */
+  UUID create(UUID problemId, SolveStatus solverStatus, String assignments, UUID basedOn);
 
   Optional<StoredTimetable> find(UUID id);
 

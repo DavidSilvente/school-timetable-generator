@@ -14,6 +14,7 @@ import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
+import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -84,12 +85,22 @@ record ProblemDocument(
 
   record Weights(Integer gaps, Integer spread, Integer undesiredSlots, Integer changes) {}
 
+  ProblemDocument withPins(List<PinDoc> pins) {
+    return new ProblemDocument(
+        name, grid, teachers, studentSets, rooms, subjects, lessons, blocks, pins, weights);
+  }
+
+  /** The engine model of this document, without a Reference timetable. */
+  Problem toProblem() {
+    return toProblem(Optional.empty());
+  }
+
   /**
    * The engine model of this document.
    *
    * @throws IllegalArgumentException when a field is missing or the engine rejects the Problem
    */
-  Problem toProblem() {
+  Problem toProblem(Optional<Timetable> reference) {
     required(name, "name");
     required(grid, "grid");
     return new Problem(
@@ -167,7 +178,7 @@ record ProblemDocument(
             required(weights.spread(), "weights.spread"),
             required(weights.undesiredSlots(), "weights.undesiredSlots"),
             required(weights.changes(), "weights.changes")),
-        Optional.empty());
+        reference);
   }
 
   private static Set<Slot> slots(List<SlotDoc> docs, String path) {

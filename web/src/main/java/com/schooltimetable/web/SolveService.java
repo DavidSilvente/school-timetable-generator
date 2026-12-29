@@ -6,7 +6,6 @@ import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
 import jakarta.annotation.PreDestroy;
-import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,11 +44,14 @@ class SolveService {
     this.json = json;
   }
 
-  UUID start(UUID problemId, Problem problem, Duration timeLimit) {
+  /**
+   * @param basedOn the Timetable being regenerated, or null
+   */
+  UUID start(UUID problemId, UUID basedOn, Problem problem, SolveOptions options) {
     UUID solveId = UUID.randomUUID();
     solves.put(
         solveId,
-        CompletableFuture.supplyAsync(() -> run(problemId, problem, timeLimit), executor)
+        CompletableFuture.supplyAsync(() -> run(problemId, basedOn, problem, options), executor)
             .exceptionally(SolveService::failed));
     return solveId;
   }
@@ -58,8 +60,8 @@ class SolveService {
     return Optional.ofNullable(solves.get(solveId));
   }
 
-  private Outcome run(UUID problemId, Problem problem, Duration timeLimit) {
-    SolveResult result = solver.solve(problem, new SolveOptions(timeLimit));
+  private Outcome run(UUID problemId, UUID basedOn, Problem problem, SolveOptions options) {
+    SolveResult result = solver.solve(problem, options);
     UUID timetableId =
         result
             .timetable()
@@ -67,7 +69,8 @@ class SolveService {
                 store.create(
                     problemId,
                     result.status(),
-                    json.write(timetable.assignments().stream().map(AssignmentDoc::of).toList())))
+                    json.write(timetable.assignments().stream().map(AssignmentDoc::of).toList()),
+                    basedOn))
             .orElse(null);
     return new Outcome("finished", new Finished(result.status(), timetableId));
   }

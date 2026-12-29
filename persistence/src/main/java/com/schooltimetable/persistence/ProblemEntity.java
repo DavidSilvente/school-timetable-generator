@@ -44,6 +44,10 @@ public class ProblemEntity {
     return document;
   }
 
+  public void setDocument(String document) {
+    this.document = document;
+  }
+
   public Instant getCreatedAt() {
     return createdAt;
   }
