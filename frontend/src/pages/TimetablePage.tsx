@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
+  exportCsvPath,
   getProblem,
   getTimetable,
   moveSession,
@@ -7,13 +8,17 @@ import {
   startRegeneration,
   unpinSession,
   type ProblemDocument,
+  type SessionRef,
   type SlotRef,
   type SoftConstraint,
   type Timetable,
 } from '../api';
 import { describeViolation, softLabels } from '../conflicts';
+import { emptyHistory, record, redone, undone, type Position } from '../history';
 import { entities, placeSessions, sessionKey, type Card, type View } from '../timetable';
 import { errorText, useLoad } from '../useLoad';
+import { HistoryButtons } from './HistoryButtons';
+import { SaveVersionForm } from './SaveVersionForm';
 import { SolveForm } from './SolveForm';
 import { TimetableGrid } from './TimetableGrid';
 
@@ -42,6 +47,9 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
   const [view, setView] = useState<View>('group');
   const [selected, setSelected] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+  const [history, setHistory] = useState(emptyHistory);
+  // Overlapping moves would be sent from a stale history.
+  const moving = useRef(false);
 
   if (!data) return loadError ? <p role="alert">{loadError}</p> : <p role="status">Cargando…</p>;
 
@@ -54,14 +62,44 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
   const conflicts = new Set(violations.flatMap((v) => v.sessions.map(sessionKey)));
   const pinned = new Set((document.pins ?? []).map(sessionKey));
 
-  async function move(card: Card, target: SlotRef) {
+  const version = timetable.name;
+
+  async function send(session: SessionRef, position: Position, onSuccess: () => void) {
+    if (moving.current) return;
+    moving.current = true;
     setActionError(undefined);
     try {
-      const updated = await moveSession(timetableId, card, { ...target, roomId: card.roomId });
+      const updated = await moveSession(timetableId, session, position);
       setData({ problem, timetable: updated });
+      onSuccess();
     } catch (error) {
       setActionError(errorText(error));
     }
+    moving.current = false;
+  }
+
+  function move({ lessonId, index, day, period, roomId }: Card, target: SlotRef) {
+    const session = { lessonId, index };
+    const to = { ...target, roomId };
+    void send(session, to, () => {
+      setHistory((current) => record(current, { session, from: { day, period, roomId }, to }));
+    });
+  }
+
+  function undo() {
+    const last = history.undo.at(-1);
+    if (!last) return;
+    void send(last.session, last.from, () => {
+      setHistory(undone);
+    });
+  }
+
+  function redo() {
+    const next = history.redo.at(-1);
+    if (!next) return;
+    void send(next.session, next.to, () => {
+      setHistory(redone);
+    });
   }
 
   async function togglePin(card: Card) {
@@ -85,7 +123,8 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
       <p>
         <a href={`#/problems/${problem.id}`}>← {problem.name}</a>
       </p>
-      <h1>Horario</h1>
+      <h1>{version === null ? 'Horario' : `Versión «${version}»`}</h1>
+      {version !== null && <p>Solo lectura.</p>}
       <Origin timetable={timetable} document={document} />
       <SolveForm
         document={document}
@@ -93,6 +132,12 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         busyLabel="Regenerando…"
         start={(timeLimitSeconds) => startRegeneration(timetableId, timeLimitSeconds)}
       />
+      <p>
+        <a href={exportCsvPath(timetableId)} download>
+          Exportar CSV
+        </a>
+      </p>
+      {version === null && <SaveVersionForm timetableId={timetableId} />}
       <div className="selectors">
         <label>
           Vista
@@ -126,6 +171,9 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
           </select>
         </label>
       </div>
+      {version === null && (
+        <HistoryButtons canUndo={history.undo.length > 0} canRedo={history.redo.length > 0} onUndo={undo} onRedo={redo} />
+      )}
       {actionError && <p role="alert">{actionError}</p>}
       <TimetableGrid
         grid={document.grid}
@@ -134,7 +182,8 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         conflicts={conflicts}
         pinned={pinned}
         showStudentSets={view !== 'group'}
-        onMove={(card, target) => void move(card, target)}
+        readOnly={version !== null}
+        onMove={move}
         onTogglePin={(card) => void togglePin(card)}
       />
       <div className="panels">

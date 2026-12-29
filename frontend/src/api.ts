@@ -47,6 +47,7 @@ export interface TimetableSummary {
   solverStatus: SolveStatus;
   createdAt: string;
   basedOn: string | null;
+  name: string | null;
 }
 
 export interface SessionRef {
@@ -90,6 +91,8 @@ export interface Timetable {
   problemId: string;
   solverStatus: SolveStatus;
   basedOn: string | null;
+  /** Set on a saved Version, which is read-only. */
+  name: string | null;
   assignments: Assignment[];
   report: Report;
 }
@@ -229,6 +232,11 @@ export const unpinSession = async (problemId: string, lessonId: string, index: n
 
 export const startRegeneration = (timetableId: string, timeLimitSeconds: number) =>
   request<{ solveId: string }>(`/api/timetables/${id(timetableId)}/regenerations`, json('POST', { timeLimitSeconds }));
+
+export const saveVersion = (timetableId: string, name: string) =>
+  request<Timetable>(`/api/timetables/${id(timetableId)}/versions`, json('POST', { name }));
+
+export const exportCsvPath = (timetableId: string) => `/api/timetables/${id(timetableId)}/export.csv`;
 
 /** Calls `onEvent` once with the final event of a solve; returns the function that unsubscribes. */
 export function watchSolve(

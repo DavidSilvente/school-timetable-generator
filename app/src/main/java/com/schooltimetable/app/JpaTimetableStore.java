@@ -20,10 +20,12 @@ class JpaTimetableStore implements TimetableStore {
   }
 
   @Override
-  public UUID create(UUID problemId, SolveStatus solverStatus, String assignments, UUID basedOn) {
+  public UUID create(
+      UUID problemId, SolveStatus solverStatus, String assignments, UUID basedOn, String name) {
     UUID id = UUID.randomUUID();
     repository.save(
-        new TimetableEntity(id, problemId, solverStatus, assignments, basedOn, Instant.now()));
+        new TimetableEntity(
+            id, problemId, solverStatus, assignments, basedOn, name, Instant.now()));
     return id;
   }
 
@@ -37,14 +39,16 @@ class JpaTimetableStore implements TimetableStore {
                 t.getProblemId(),
                 t.getSolverStatus(),
                 t.getAssignments(),
-                t.getBasedOn()));
+                t.getBasedOn(),
+                t.getName()));
   }
 
   @Override
   public List<TimetableSummary> listOf(UUID problemId) {
     return repository.findByProblemIdOrderByCreatedAtDesc(problemId).stream()
         .map(t ->
-            new TimetableSummary(t.getId(), t.getSolverStatus(), t.getCreatedAt(), t.getBasedOn()))
+            new TimetableSummary(
+                t.getId(), t.getSolverStatus(), t.getCreatedAt(), t.getBasedOn(), t.getName()))
         .toList();
   }
 

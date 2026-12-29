@@ -249,6 +249,10 @@ public final class Problem {
     return Optional.ofNullable(roomsById.get(id));
   }
 
+  public Optional<Subject> subject(String id) {
+    return Optional.ofNullable(subjectsById.get(id));
+  }
+
   public Optional<Lesson> lesson(String id) {
     return Optional.ofNullable(lessonsById.get(id));
   }

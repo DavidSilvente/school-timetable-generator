@@ -122,6 +122,11 @@ Reference timetable.
 **Timetable** (horario):
 A set of Assignments, one per Session when complete.
 
+**Version** (versión):
+A named, read-only copy of a Timetable, saved by the user. Its Sessions
+cannot be moved; a regeneration from it creates a new Timetable.
+_Avoid_: Snapshot, revision
+
 **Assignment** (asignación):
 A Session placed at a starting Slot, with a Room when its Lesson requires a
 Room type.

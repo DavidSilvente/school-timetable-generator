@@ -92,7 +92,8 @@ class SolveService {
                     problemId,
                     result.status(),
                     json.write(timetable.assignments().stream().map(AssignmentDoc::of).toList()),
-                    basedOn))
+                    basedOn,
+                    null))
             .orElse(null);
     Conflict conflict = result.status() == SolveStatus.INFEASIBLE ? conflict(problem) : null;
     return new Outcome("finished", new Finished(result.status(), timetableId, conflict));

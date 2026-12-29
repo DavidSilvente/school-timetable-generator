@@ -96,6 +96,9 @@ input[type='number'] {
 
 .card.pinned {
   border-style: dashed;
+}
+
+.card[draggable='false'] {
   cursor: default;
 }
 

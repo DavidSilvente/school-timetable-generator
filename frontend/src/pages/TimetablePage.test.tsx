@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { App } from '../App';
 import type { ProblemDocument, Timetable } from '../api';
 import { FakeEventSource } from '../fake-event-source';
 import { fakeFetch } from '../fake-fetch';
@@ -278,4 +279,237 @@ it('shows the failed checks when the regeneration is rejected', async () => {
     'No se puede generar el horario:Ana tiene 32 horas de clase y solo 30 franjas disponibles.',
   );
   expect(screen.queryByText('Regenerando…')).toBeNull();
+});
+
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const at = (when: string) => screen.findByRole('button', { name: new RegExp(`^Matemáticas, Ana, ${when}`) });
+const puts = (fetch: ReturnType<typeof fakeFetch>) =>
+  fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => init?.body);
+
+async function dragMaths(from: string, cell: string) {
+  fireEvent.dragStart(await at(from), { dataTransfer });
+  fireEvent.drop(screen.getByTestId(cell));
+}
+
+const movePath = 'PUT /api/timetables/tt1/assignments/L1/0';
+const monday1 = '{"day":0,"period":0,"roomId":null}';
+const monday2 = '{"day":0,"period":1,"roomId":null}';
+const tuesday1 = '{"day":1,"period":0,"roomId":null}';
+const movedTo = (day: number, period: number) => ({
+  body: {
+    ...timetable,
+    assignments: timetable.assignments.map((a) => (a.lessonId === 'L1' && a.index === 0 ? { ...a, day, period } : a)),
+  },
+});
+
+async function openWithMoves(extra: Parameters<typeof fakeFetch>[0] = {}) {
+  const routes: Parameters<typeof fakeFetch>[0] = {
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': problem(),
+    [movePath]: movedTo(0, 1),
+    ...extra,
+  };
+  const fetch = fakeFetch(routes);
+  render(<TimetablePage timetableId="tt1" />);
+  await at('Lunes 1ª');
+  return { routes, fetch };
+}
+
+it('undoes and redoes a move with the buttons', async () => {
+  const { routes, fetch } = await openWithMoves();
+  expect(button('Deshacer').disabled).toBe(true);
+  expect(button('Rehacer').disabled).toBe(true);
+
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+  expect(button('Deshacer').disabled).toBe(false);
+  expect(button('Rehacer').disabled).toBe(true);
+
+  routes[movePath] = movedTo(0, 0);
+  await userEvent.click(button('Deshacer'));
+  await at('Lunes 1ª');
+  expect(button('Deshacer').disabled).toBe(true);
+  expect(button('Rehacer').disabled).toBe(false);
+
+  routes[movePath] = movedTo(0, 1);
+  await userEvent.click(button('Rehacer'));
+  await at('Lunes 2ª');
+  expect(button('Deshacer').disabled).toBe(false);
+  expect(button('Rehacer').disabled).toBe(true);
+  expect(puts(fetch)).toEqual([monday2, monday1, monday2]);
+});
+
+it.each([
+  ['Ctrl', { ctrlKey: true }],
+  ['Cmd', { metaKey: true }],
+])('undoes with %s+Z and redoes adding Shift', async (_, modifier) => {
+  const { routes, fetch } = await openWithMoves();
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+
+  routes[movePath] = movedTo(0, 0);
+  fireEvent.keyDown(globalThis.document.body, { key: 'z', ...modifier });
+  await at('Lunes 1ª');
+
+  routes[movePath] = movedTo(0, 1);
+  fireEvent.keyDown(globalThis.document.body, { key: 'Z', shiftKey: true, ...modifier });
+  await at('Lunes 2ª');
+  expect(puts(fetch)).toEqual([monday2, monday1, monday2]);
+});
+
+it('ignores the shortcuts while a text field has the focus', async () => {
+  const { fetch } = await openWithMoves();
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+
+  fireEvent.keyDown(screen.getByLabelText('Nombre de la versión'), { key: 'z', ctrlKey: true });
+  fireEvent.keyDown(screen.getByLabelText('Tiempo límite (segundos)'), { key: 'z', metaKey: true });
+
+  expect(puts(fetch)).toEqual([monday2]);
+  expect(button('Deshacer').disabled).toBe(false);
+});
+
+it('sends one request when undo is repeated before the answer arrives', async () => {
+  const { routes, fetch } = await openWithMoves();
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+
+  routes[movePath] = movedTo(0, 0);
+  fireEvent.keyDown(globalThis.document.body, { key: 'z', ctrlKey: true });
+  fireEvent.keyDown(globalThis.document.body, { key: 'z', ctrlKey: true });
+  await at('Lunes 1ª');
+  expect(puts(fetch)).toEqual([monday2, monday1]);
+});
+
+it('forgets the undone moves after a new move', async () => {
+  const { routes, fetch } = await openWithMoves();
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+  routes[movePath] = movedTo(0, 0);
+  await userEvent.click(button('Deshacer'));
+  await at('Lunes 1ª');
+
+  routes[movePath] = movedTo(1, 0);
+  await dragMaths('Lunes 1ª', 'cell-1-0');
+  await at('Martes 1ª');
+
+  expect(button('Rehacer').disabled).toBe(true);
+  expect(button('Deshacer').disabled).toBe(false);
+  expect(puts(fetch)).toEqual([monday2, monday1, tuesday1]);
+});
+
+it('keeps both histories and shows the detail when undo or redo fails', async () => {
+  const { routes, fetch } = await openWithMoves();
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+  routes[movePath] = movedTo(1, 0);
+  await dragMaths('Lunes 2ª', 'cell-1-0');
+  await at('Martes 1ª');
+  routes[movePath] = movedTo(0, 1);
+  await userEvent.click(button('Deshacer'));
+  await at('Lunes 2ª');
+
+  routes[movePath] = { status: 400, body: { detail: 'Casilla fuera de la rejilla.' } };
+  for (const name of ['Deshacer', 'Rehacer']) {
+    await userEvent.click(button(name));
+    expect((await screen.findByRole('alert')).textContent).toBe('Casilla fuera de la rejilla.');
+    expect(button('Deshacer').disabled).toBe(false);
+    expect(button('Rehacer').disabled).toBe(false);
+    await at('Lunes 2ª');
+  }
+
+  // The retries send the same positions as the failed attempts.
+  routes[movePath] = movedTo(1, 0);
+  await userEvent.click(button('Rehacer'));
+  await at('Martes 1ª');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(puts(fetch)).toEqual([monday2, tuesday1, monday2, monday1, tuesday1, tuesday1]);
+});
+
+it('does not record a rejected move', async () => {
+  await openWithMoves({ [movePath]: { status: 400, body: { detail: 'Casilla fuera de la rejilla.' } } });
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await screen.findByRole('alert');
+  expect(button('Deshacer').disabled).toBe(true);
+});
+
+it('does not record pins', async () => {
+  const { routes } = await openWithMoves({ 'PUT /api/problems/p1/pins/L1/0': { body: { pins: [] } } });
+  routes['GET /api/problems/p1'] = pinned;
+  const card = await at('Lunes 1ª');
+  await userEvent.click(slotOf(card).getByRole('button', { name: 'Fijar' }));
+  await slotOf(card).findByRole('button', { name: 'Soltar' });
+  expect(button('Deshacer').disabled).toBe(true);
+  expect(button('Rehacer').disabled).toBe(true);
+});
+
+it('clears the history when the page changes timetable', async () => {
+  window.location.hash = '#/timetables/tt1';
+  fakeFetch({
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/timetables/tt2': { body: { ...timetable, id: 'tt2' } },
+    'GET /api/problems/p1': problem(),
+    [movePath]: movedTo(0, 1),
+  });
+  render(<App />);
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+  expect(button('Deshacer').disabled).toBe(false);
+
+  act(() => {
+    window.location.hash = '#/timetables/tt2';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  await at('Lunes 1ª');
+  expect(button('Deshacer').disabled).toBe(true);
+});
+
+it('saves a version and links to it', async () => {
+  const { fetch } = await openWithMoves({
+    'POST /api/timetables/tt1/versions': { status: 201, body: { ...timetable, id: 'v1', name: 'Borrador' } },
+  });
+  await userEvent.type(screen.getByLabelText('Nombre de la versión'), '  Borrador ');
+  await userEvent.click(button('Guardar versión'));
+
+  const link = await screen.findByRole('link', { name: 'Ver versión' });
+  expect(link.getAttribute('href')).toBe('#/timetables/v1');
+  expect(link.parentElement?.textContent).toBe('Versión «Borrador» guardada. Ver versión');
+  const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
+  expect(post?.[0]).toBe('/api/timetables/tt1/versions');
+  expect(post?.[1]?.body).toBe('{"name":"  Borrador "}');
+  expect(post?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+});
+
+it('shows the detail when the version is rejected', async () => {
+  await openWithMoves({
+    'POST /api/timetables/tt1/versions': { status: 400, body: { detail: 'Falta el campo obligatorio name.' } },
+  });
+  await userEvent.click(button('Guardar versión'));
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Falta el campo obligatorio name.');
+  expect(screen.queryByRole('link', { name: 'Ver versión' })).toBeNull();
+});
+
+it.each([null, 'Borrador'])('links to the CSV export (name: %s)', async (name) => {
+  await openWithMoves({ 'GET /api/timetables/tt1': { body: { ...timetable, name } } });
+  const link = screen.getByRole('link', { name: 'Exportar CSV' });
+  expect(link.getAttribute('href')).toBe('/api/timetables/tt1/export.csv');
+  expect(link.hasAttribute('download')).toBe(true);
+});
+
+it('shows a version read-only', async () => {
+  const { fetch } = await openWithMoves({
+    'GET /api/timetables/tt1': { body: { ...timetable, name: 'Borrador' } },
+  });
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Versión «Borrador»');
+  expect(screen.getByText('Solo lectura.')).toBeDefined();
+  expect((await at('Lunes 1ª')).getAttribute('draggable')).toBe('false');
+  for (const name of ['Fijar', 'Soltar', 'Deshacer', 'Rehacer', 'Guardar versión']) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  }
+  expect(screen.queryByLabelText('Nombre de la versión')).toBeNull();
+  expect(button('Regenerar')).toBeDefined();
+
+  fireEvent.keyDown(globalThis.document.body, { key: 'z', ctrlKey: true });
+  expect(puts(fetch)).toEqual([]);
 });
