@@ -1,0 +1,195 @@
+# Engine spike report
+
+Validation of [ADR-0001](adr/0001-use-or-tools-cp-sat.md) (OR-Tools CP-SAT),
+roadmap step 4. Run on 2026-12-29.
+
+## Verdict
+
+CP-SAT is confirmed. All four criteria hold on the reference instance, with one
+caveat on criterion 2 at a short time limit (medium instance, seed 1, 10 s).
+
+| # | Criterion (ADR-0001) | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Feasible solution for the reference instance within 60 s | Confirmed | `AT_MOST_ONE`: feasible by 5 s on all 3 seeds, optimal in 11–26 s on all 3 |
+| 2 | Improves the soft score over a greedy baseline under the same time limit | Confirmed for the reference instance | 60 s: 0 / 2 / 0 vs greedy 85 / 157 / 114. Fails once at 10 s on medium (below) |
+| 3 | Conflict core for deliberately infeasible instances | Confirmed | 4 of 4 injected contradictions return a minimal core in 0.3–3.2 s (`CpSatDiagnoserTest`) |
+| 4 | Every returned solution passes the independent verifier | Confirmed | 69 runs, every returned timetable feasible and `objective == SoftScore.total()` |
+
+## Setup
+
+- Apple M4, 10 cores, macOS 27.2.1, Java 25.0.5.1, OR-Tools 9.15.6755,
+  CP-SAT with its default worker count. Load average 3.4 before the run.
+- Command: `./gradlew :engine:benchmark` (about 9 min; not part of `check`).
+  Raw tables are written to `engine/build/benchmark/results.md`.
+- Instances: `SyntheticInstances` (test fixtures), three sizes × seeds 1–3,
+  feasible by construction from a planted timetable. All four soft weights
+  are non-zero; there is no reference timetable, so S4 is always 0.
+- Solvers: `GreedySolver` once (deterministic), `CpSatSolver` in both H1–H3
+  encodings under a ladder of time limits: 1, 5, 10 s (small, medium) and
+  1, 5, 15, 60 s (reference).
+- Time to first feasible is approximated by the smallest limit in the ladder
+  that returns a timetable (progress events are FR-6, out of scope).
+
+## Criterion 2: CP-SAT against greedy
+
+Soft score (lower is better) at the largest limit of each size:
+
+| Size, limit | Greedy (seeds 1 / 2 / 3) | `AT_MOST_ONE` | `NO_OVERLAP` |
+|---|---|---|---|
+| Small, 10 s | 93 / 82 / 128 | 8 / 2 / 2 | 78 / 66 / 79 |
+| Medium, 10 s | 88 / 116 / 106 | **115** / 3 / 38 | 311 / 474 / 502 |
+| Reference, 60 s | 85 / 157 / 114 | 0 / 2 / 0 | 53 / 62 / 44 |
+
+Greedy finishes in under 0.1 s with a good score. CP-SAT's first solutions are
+much worse (medium at 1 s: 801–877) and need several seconds to pass it. On
+medium seed 1, 10 s is not enough (115 vs 88).
+
+Follow-up (not implemented, owner's decision): use the greedy timetable as
+the `addHint` of CP-SAT when there is no reference. It costs under 0.1 s and
+would make CP-SAT start from the baseline instead of below it.
+
+## Encodings of H1–H3 (formalization §5)
+
+`AT_MOST_ONE` beats `NO_OVERLAP` on every instance and limit:
+
+- First feasible on the reference instance: 5 s vs 15 s (`NO_OVERLAP`
+  returns `UNKNOWN` at 1 s on every size).
+- Final score: 0 / 2 / 0 vs 53 / 62 / 44 at 60 s; only `AT_MOST_ONE` proves
+  optimality.
+
+Recommendation: `AT_MOST_ONE` as the only encoding. `NO_OVERLAP` can be
+removed with this evidence (diagnosis mode already uses linear occupancy).
+
+## Criterion 3: conflict cores
+
+`CpSatDiagnoserTest` builds one infeasible variant per injected contradiction
+(`InfeasibleInstances`, small instance, seed 1). For each one, the test checks
+FR-4 by re-solving: the core is infeasible by itself, and removing any one
+group makes it feasible.
+
+| Injected contradiction | Minimal core | Time |
+|---|---|---|
+| Two Pins clash on a Teacher | `PIN` × 2, `TEACHER_CLASHES` | 0.3–0.7 s |
+| Block whose Teachers share no available start | `BLOCK`, `TEACHER_AVAILABILITY` × 2, `LESSON_LOAD` | 0.5–0.7 s |
+| Teacher with no two consecutive free Periods for a Double | `TEACHER_AVAILABILITY`, `LESSON_LOAD` | 0.6–0.7 s |
+| Room demand of 36 periods for 35 Room-Slots | `ROOM_CLASHES` plus `LESSON_LOAD` and `ROOM_REQUIREMENT` of each Lesson of that Room type | 2.8–3.2 s |
+
+Times were measured with other builds running (load about 25), so they are
+upper bounds.
+
+## Model size
+
+The reference instance has 225 Lessons (an XHSTT "event" is a Lesson) and
+394 Sessions, not the "about 225 Sessions" first estimated in
+[formalization §6](formalization.md#6-size).
+
+| Size | Lessons | Sessions | Session periods | Start variables (unpruned / after H10 / after H5) | Room variables |
+|---|---|---|---|---|---|
+| Small | 63 | 117 | 132 | 4,095 / 3,945 / ~2,960 | 21 |
+| Medium | 130 | 240 | 270 | 8,400 / 8,100 / ~6,130 | 42 |
+| Reference | 225 | 394 | 439 | 13,790 / 13,340 / ~10,080 | 56 |
+
+## Caveats
+
+- **The reference instance is easy.** 439 Session periods over 66 Teachers is
+  6–7 periods per Teacher per week, and CP-SAT reaches a score of 0 on two
+  seeds. It matches the published size of XHSTT-ITC2011 Spanish, not its
+  difficulty. A harder variant (heavier Teacher loads, more Blocks) would test
+  criterion 1 better.
+- Synthetic instances only; one machine; three seeds.
+- Multi-worker CP-SAT is not deterministic: a rerun gives other scores. Tests
+  assert invariants through the Verifier, not exact values (ADR-0001).
+- S4 (changes against a reference) is not exercised by the benchmark; it is
+  covered by `CpSatSolverTest`.
+
+## Raw results
+
+### Instances
+
+| size | seed | Teachers | Class groups | Lessons | Sessions | Session periods | Blocks | start vars unpruned | after H10 | after H10 and H5 | Room vars |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SMALL | 1 | 10 | 6 | 63 | 117 | 132 | 5 | 4095 | 3945 | 2951 | 21 |
+| SMALL | 2 | 10 | 6 | 63 | 117 | 132 | 5 | 4095 | 3945 | 3003 | 21 |
+| SMALL | 3 | 10 | 6 | 63 | 117 | 132 | 5 | 4095 | 3945 | 2936 | 21 |
+| MEDIUM | 1 | 30 | 12 | 130 | 240 | 270 | 10 | 8400 | 8100 | 6064 | 42 |
+| MEDIUM | 2 | 30 | 12 | 130 | 240 | 270 | 10 | 8400 | 8100 | 6197 | 42 |
+| MEDIUM | 3 | 30 | 12 | 130 | 240 | 270 | 10 | 8400 | 8100 | 6123 | 42 |
+| REFERENCE | 1 | 66 | 21 | 225 | 394 | 439 | 15 | 13790 | 13340 | 10084 | 56 |
+| REFERENCE | 2 | 66 | 21 | 225 | 394 | 439 | 15 | 13790 | 13340 | 10099 | 56 |
+| REFERENCE | 3 | 66 | 21 | 225 | 394 | 439 | 15 | 13790 | 13340 | 10070 | 56 |
+
+### Runs
+
+Soft score columns are weighted costs from the Verifier.
+
+| size | seed | solver | limit s | status | elapsed s | objective | Verifier | total | S1 | S2 | S3 | S4 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SMALL | 1 | greedy | 10 | FEASIBLE | 0.06 | 93 | feasible | 93 | 52 | 21 | 20 | 0 |
+| SMALL | 1 | AT_MOST_ONE | 1 | FEASIBLE | 1.18 | 70 | feasible | 70 | 0 | 36 | 34 | 0 |
+| SMALL | 1 | AT_MOST_ONE | 5 | FEASIBLE | 5.07 | 38 | feasible | 38 | 0 | 0 | 38 | 0 |
+| SMALL | 1 | AT_MOST_ONE | 10 | FEASIBLE | 10.09 | 8 | feasible | 8 | 4 | 0 | 4 | 0 |
+| SMALL | 1 | NO_OVERLAP | 1 | UNKNOWN | 0.92 | - | - | - | - | - | - | - |
+| SMALL | 1 | NO_OVERLAP | 5 | FEASIBLE | 5.03 | 128 | feasible | 128 | 64 | 36 | 28 | 0 |
+| SMALL | 1 | NO_OVERLAP | 10 | FEASIBLE | 10.04 | 78 | feasible | 78 | 32 | 18 | 28 | 0 |
+| SMALL | 2 | greedy | 10 | FEASIBLE | 0.04 | 82 | feasible | 82 | 40 | 6 | 36 | 0 |
+| SMALL | 2 | AT_MOST_ONE | 1 | FEASIBLE | 1.05 | 26 | feasible | 26 | 0 | 0 | 26 | 0 |
+| SMALL | 2 | AT_MOST_ONE | 5 | OPTIMAL | 4.41 | 2 | feasible | 2 | 0 | 0 | 2 | 0 |
+| SMALL | 2 | AT_MOST_ONE | 10 | OPTIMAL | 8.75 | 2 | feasible | 2 | 0 | 0 | 2 | 0 |
+| SMALL | 2 | NO_OVERLAP | 1 | UNKNOWN | 0.90 | - | - | - | - | - | - | - |
+| SMALL | 2 | NO_OVERLAP | 5 | FEASIBLE | 5.03 | 117 | feasible | 117 | 56 | 27 | 34 | 0 |
+| SMALL | 2 | NO_OVERLAP | 10 | FEASIBLE | 10.04 | 66 | feasible | 66 | 28 | 12 | 26 | 0 |
+| SMALL | 3 | greedy | 10 | FEASIBLE | 0.03 | 128 | feasible | 128 | 52 | 42 | 34 | 0 |
+| SMALL | 3 | AT_MOST_ONE | 1 | FEASIBLE | 1.04 | 46 | feasible | 46 | 0 | 0 | 46 | 0 |
+| SMALL | 3 | AT_MOST_ONE | 5 | FEASIBLE | 5.04 | 5 | feasible | 5 | 0 | 3 | 2 | 0 |
+| SMALL | 3 | AT_MOST_ONE | 10 | OPTIMAL | 8.36 | 2 | feasible | 2 | 0 | 0 | 2 | 0 |
+| SMALL | 3 | NO_OVERLAP | 1 | UNKNOWN | 0.91 | - | - | - | - | - | - | - |
+| SMALL | 3 | NO_OVERLAP | 5 | FEASIBLE | 5.04 | 152 | feasible | 152 | 88 | 30 | 34 | 0 |
+| SMALL | 3 | NO_OVERLAP | 10 | FEASIBLE | 10.11 | 79 | feasible | 79 | 0 | 51 | 28 | 0 |
+| MEDIUM | 1 | greedy | 10 | FEASIBLE | 0.05 | 88 | feasible | 88 | 44 | 12 | 32 | 0 |
+| MEDIUM | 1 | AT_MOST_ONE | 1 | FEASIBLE | 1.08 | 877 | feasible | 877 | 772 | 21 | 84 | 0 |
+| MEDIUM | 1 | AT_MOST_ONE | 5 | FEASIBLE | 5.12 | 218 | feasible | 218 | 72 | 102 | 44 | 0 |
+| MEDIUM | 1 | AT_MOST_ONE | 10 | FEASIBLE | 10.33 | 115 | feasible | 115 | 20 | 87 | 8 | 0 |
+| MEDIUM | 1 | NO_OVERLAP | 1 | UNKNOWN | 0.80 | - | - | - | - | - | - | - |
+| MEDIUM | 1 | NO_OVERLAP | 5 | FEASIBLE | 5.07 | 556 | feasible | 556 | 360 | 132 | 64 | 0 |
+| MEDIUM | 1 | NO_OVERLAP | 10 | FEASIBLE | 10.11 | 311 | feasible | 311 | 136 | 141 | 34 | 0 |
+| MEDIUM | 2 | greedy | 10 | FEASIBLE | 0.04 | 116 | feasible | 116 | 56 | 24 | 36 | 0 |
+| MEDIUM | 2 | AT_MOST_ONE | 1 | FEASIBLE | 1.09 | 860 | feasible | 860 | 724 | 42 | 94 | 0 |
+| MEDIUM | 2 | AT_MOST_ONE | 5 | FEASIBLE | 5.11 | 125 | feasible | 125 | 8 | 105 | 12 | 0 |
+| MEDIUM | 2 | AT_MOST_ONE | 10 | FEASIBLE | 10.10 | 3 | feasible | 3 | 0 | 3 | 0 | 0 |
+| MEDIUM | 2 | NO_OVERLAP | 1 | UNKNOWN | 0.68 | - | - | - | - | - | - | - |
+| MEDIUM | 2 | NO_OVERLAP | 5 | FEASIBLE | 5.07 | 562 | feasible | 562 | 356 | 126 | 80 | 0 |
+| MEDIUM | 2 | NO_OVERLAP | 10 | FEASIBLE | 10.08 | 474 | feasible | 474 | 336 | 78 | 60 | 0 |
+| MEDIUM | 3 | greedy | 10 | FEASIBLE | 0.06 | 106 | feasible | 106 | 40 | 30 | 36 | 0 |
+| MEDIUM | 3 | AT_MOST_ONE | 1 | FEASIBLE | 1.09 | 801 | feasible | 801 | 696 | 15 | 90 | 0 |
+| MEDIUM | 3 | AT_MOST_ONE | 5 | FEASIBLE | 5.16 | 68 | feasible | 68 | 0 | 0 | 68 | 0 |
+| MEDIUM | 3 | AT_MOST_ONE | 10 | FEASIBLE | 10.11 | 38 | feasible | 38 | 4 | 12 | 22 | 0 |
+| MEDIUM | 3 | NO_OVERLAP | 1 | UNKNOWN | 0.72 | - | - | - | - | - | - | - |
+| MEDIUM | 3 | NO_OVERLAP | 5 | FEASIBLE | 5.07 | 713 | feasible | 713 | 596 | 63 | 54 | 0 |
+| MEDIUM | 3 | NO_OVERLAP | 10 | FEASIBLE | 10.10 | 502 | feasible | 502 | 284 | 150 | 68 | 0 |
+| REFERENCE | 1 | greedy | 60 | FEASIBLE | 0.06 | 85 | feasible | 85 | 40 | 15 | 30 | 0 |
+| REFERENCE | 1 | AT_MOST_ONE | 1 | UNKNOWN | 1.11 | - | - | - | - | - | - | - |
+| REFERENCE | 1 | AT_MOST_ONE | 5 | FEASIBLE | 5.19 | 442 | feasible | 442 | 328 | 36 | 78 | 0 |
+| REFERENCE | 1 | AT_MOST_ONE | 15 | OPTIMAL | 13.27 | 0 | feasible | 0 | 0 | 0 | 0 | 0 |
+| REFERENCE | 1 | AT_MOST_ONE | 60 | OPTIMAL | 11.20 | 0 | feasible | 0 | 0 | 0 | 0 | 0 |
+| REFERENCE | 1 | NO_OVERLAP | 1 | UNKNOWN | 1.09 | - | - | - | - | - | - | - |
+| REFERENCE | 1 | NO_OVERLAP | 5 | UNKNOWN | 5.24 | - | - | - | - | - | - | - |
+| REFERENCE | 1 | NO_OVERLAP | 15 | FEASIBLE | 15.18 | 694 | feasible | 694 | 508 | 72 | 114 | 0 |
+| REFERENCE | 1 | NO_OVERLAP | 60 | FEASIBLE | 60.33 | 53 | feasible | 53 | 8 | 15 | 30 | 0 |
+| REFERENCE | 2 | greedy | 60 | FEASIBLE | 0.09 | 157 | feasible | 157 | 60 | 27 | 70 | 0 |
+| REFERENCE | 2 | AT_MOST_ONE | 1 | UNKNOWN | 0.99 | - | - | - | - | - | - | - |
+| REFERENCE | 2 | AT_MOST_ONE | 5 | FEASIBLE | 5.15 | 430 | feasible | 430 | 240 | 138 | 52 | 0 |
+| REFERENCE | 2 | AT_MOST_ONE | 15 | FEASIBLE | 15.19 | 85 | feasible | 85 | 16 | 57 | 12 | 0 |
+| REFERENCE | 2 | AT_MOST_ONE | 60 | OPTIMAL | 26.43 | 2 | feasible | 2 | 0 | 0 | 2 | 0 |
+| REFERENCE | 2 | NO_OVERLAP | 1 | UNKNOWN | 1.13 | - | - | - | - | - | - | - |
+| REFERENCE | 2 | NO_OVERLAP | 5 | UNKNOWN | 5.26 | - | - | - | - | - | - | - |
+| REFERENCE | 2 | NO_OVERLAP | 15 | FEASIBLE | 15.18 | 1221 | feasible | 1221 | 968 | 117 | 136 | 0 |
+| REFERENCE | 2 | NO_OVERLAP | 60 | FEASIBLE | 60.18 | 62 | feasible | 62 | 4 | 18 | 40 | 0 |
+| REFERENCE | 3 | greedy | 60 | FEASIBLE | 0.05 | 114 | feasible | 114 | 44 | 24 | 46 | 0 |
+| REFERENCE | 3 | AT_MOST_ONE | 1 | UNKNOWN | 1.12 | - | - | - | - | - | - | - |
+| REFERENCE | 3 | AT_MOST_ONE | 5 | FEASIBLE | 5.12 | 387 | feasible | 387 | 168 | 153 | 66 | 0 |
+| REFERENCE | 3 | AT_MOST_ONE | 15 | OPTIMAL | 13.61 | 0 | feasible | 0 | 0 | 0 | 0 | 0 |
+| REFERENCE | 3 | AT_MOST_ONE | 60 | OPTIMAL | 12.92 | 0 | feasible | 0 | 0 | 0 | 0 | 0 |
+| REFERENCE | 3 | NO_OVERLAP | 1 | UNKNOWN | 1.02 | - | - | - | - | - | - | - |
+| REFERENCE | 3 | NO_OVERLAP | 5 | UNKNOWN | 5.14 | - | - | - | - | - | - | - |
+| REFERENCE | 3 | NO_OVERLAP | 15 | FEASIBLE | 15.15 | 581 | feasible | 581 | 352 | 99 | 130 | 0 |
+| REFERENCE | 3 | NO_OVERLAP | 60 | FEASIBLE | 60.19 | 44 | feasible | 44 | 0 | 18 | 26 | 0 |

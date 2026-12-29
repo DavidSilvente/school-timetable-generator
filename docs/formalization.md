@@ -164,6 +164,7 @@ there is no hard score level (ADR-0001).
 
 ## 6. Size
 
-For the reference instance (PRD §8: 35 Slots, about 225 Sessions) the start
-variables number at most $225 \times 35 \approx 7{,}900$ booleans before
-pruning, plus Room variables only for the Sessions that require a Room type.
+For the reference instance (PRD §8: 35 Slots, 225 Lessons, measured 394
+Sessions) the start variables number $394 \times 35 = 13{,}790$ booleans
+before pruning, about 10,100 after H10 and H5, plus 56 Room variables for the
+Sessions that require a Room type ([spike report](spike-report.md#model-size)).
