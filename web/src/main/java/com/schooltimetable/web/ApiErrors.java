@@ -1,0 +1,34 @@
+package com.schooltimetable.web;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
+
+/** The errors of the API as Problem Details with Spanish text. */
+final class ApiErrors {
+
+  private ApiErrors() {}
+
+  static ErrorResponseException notFound(String detail) {
+    return error(HttpStatus.NOT_FOUND, "No encontrado", detail, null);
+  }
+
+  static ErrorResponseException invalidDocument(String detail) {
+    return invalidDocument(detail, null);
+  }
+
+  static ErrorResponseException invalidDocument(String detail, Throwable cause) {
+    return error(HttpStatus.BAD_REQUEST, "Documento no válido", detail, cause);
+  }
+
+  static ErrorResponseException badRequest(String detail) {
+    return error(HttpStatus.BAD_REQUEST, "Petición no válida", detail, null);
+  }
+
+  private static ErrorResponseException error(
+      HttpStatus status, String title, String detail, Throwable cause) {
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+    problem.setTitle(title);
+    return new ErrorResponseException(status, problem, cause);
+  }
+}

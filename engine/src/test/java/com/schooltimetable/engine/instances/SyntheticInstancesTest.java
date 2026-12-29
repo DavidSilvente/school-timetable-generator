@@ -39,6 +39,22 @@ class SyntheticInstancesTest {
   }
 
   @Test
+  void eachClassGroupStudiesSeveralSubjects() {
+    Problem problem = SyntheticInstances.generate(Size.SMALL, 1).problem();
+    for (StudentGroup group : problem.studentSets()) {
+      if (group.isClassGroup()) {
+        long subjects =
+            problem.lessons().stream()
+                .filter(lesson -> lesson.studentSetIds().equals(java.util.List.of(group.id())))
+                .map(lesson -> lesson.subjectId())
+                .distinct()
+                .count();
+        assertThat(subjects).as(group.id()).isGreaterThanOrEqualTo(5);
+      }
+    }
+  }
+
+  @Test
   void anotherSeedGivesAnotherTimetable() {
     assertThat(SyntheticInstances.generate(Size.SMALL, 2).planted())
         .isNotEqualTo(SyntheticInstances.generate(Size.SMALL, 1).planted());
