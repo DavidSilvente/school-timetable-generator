@@ -1,0 +1,164 @@
+# Formalization
+
+The mathematical model of the timetabling problem of PRD §4, written in the
+terms of [GLOSSARY.md](../GLOSSARY.md). It has two readers:
+
+- the **solver model** (CP-SAT, ADR-0001), which turns every hard constraint
+  into a constraint and every soft constraint into an objective term;
+- the **Verifier** (PRD FR-2), which evaluates a given Timetable against the
+  same definitions by counting instead of forbidding.
+
+Both must agree: for any complete Timetable that satisfies H10, the Verifier
+reports no hard violation exactly when the Timetable is a solution of the
+model, and its Soft score equals the objective value.
+
+## 1. Sets and parameters
+
+| Symbol | Meaning |
+|---|---|
+| $D$ | Days, in order |
+| $P = \{1,\dots,n\}$ | Periods, in order; the same for every Day |
+| $B \subseteq P$ | Periods followed by a Break |
+| $Q = D \times P$ | Slots |
+| $T$ | Teachers; $U_t \subseteq Q$ unavailable and $N_t \subseteq Q$ undesired Slots of $t$ |
+| $G$ | Class groups; $\mathit{size}_a$ size of Student set $a$ |
+| $\Delta_g$ | Divisions of Class group $g$; each $\delta \in \Delta_g$ is a set of Subgroups |
+| $R$ | Rooms; $\mathit{cap}_r$ capacity, $\mathit{type}_r$ Room type |
+| $L$ | Lessons |
+| $S$ | Sessions; $l(s)$ its Lesson, $\ell_s \in \{1,2\}$ its Session length |
+| $T_s \subseteq T$ | Teachers of Session $s$ (those of $l(s)$) |
+| $A_s$ | Student sets of Session $s$ (those of $l(s)$), pairwise non-overlapping |
+| $n_s = \sum_{a \in A_s} \mathit{size}_a$ | Students in Session $s$ |
+| $S^R \subseteq S$ | Sessions whose Lesson requires a Room type $\sigma_s$ |
+| $\mathcal{B}$ | Simultaneous blocks; each a set of Lessons |
+| $\pi_s = (\tau^\pi_s, \rho^\pi_s)$ | Pin of $s$: starting Slot, optional Room |
+| $\alpha_s = (\tau^\alpha_s, r^\alpha_s)$ | Assignment of $s$ in the Reference timetable, if any |
+| $w_1,\dots,w_4 \in \mathbb{N}$ | Soft weights of S1–S4 |
+
+### Cohorts (ADR-0003)
+
+The cohorts of a Class group $g$ are $K_g = \prod_{\delta \in \Delta_g} \delta$
+(a single cohort when $g$ has no Division). A Student set covers:
+
+- $\mathit{cov}(g) = K_g$ for a Class group;
+- $\mathit{cov}(a) = \{k \in K_g : k_\delta = a\}$ for a Subgroup $a$ of
+  Division $\delta$ of $g$.
+
+Session $s$ covers $K_s = \bigcup_{a \in A_s} \mathit{cov}(a)$. Two Student
+sets overlap exactly when their cohort sets intersect, which is the pairwise
+rule of the glossary (property test, S7 of the feature).
+
+### Starts and occupancy
+
+The feasible starts of $s$ are the Slots where it fits inside one Day without
+crossing a Break:
+
+$$F_s = \{(d,p) \in Q : p + \ell_s - 1 \le n \ \wedge\ (\ell_s = 2 \Rightarrow p \notin B)\}$$
+
+A Session starting at $(d,p)$ occupies
+$\mathit{occ}_s(d,p) = \{(d,p), \dots, (d, p + \ell_s - 1)\}$.
+
+## 2. Decision variables
+
+- $x_{s,d,p} \in \{0,1\}$ for $(d,p) \in F_s$: Session $s$ starts at $(d,p)$.
+- $z_{s,r} \in \{0,1\}$ for $s \in S^R$, $r \in R$: Session $s$ takes Room $r$.
+
+Derived occupancy (a linear expression, not a variable):
+
+$$y_{s,d,q} = \sum_{(d,p) \in F_s,\ p \le q \le p + \ell_s - 1} x_{s,d,p}$$
+
+## 3. Hard constraints
+
+| ID | Constraint |
+|---|---|
+| H1 | $\sum_{s : t \in T_s} y_{s,d,q} \le 1 \quad \forall t \in T, (d,q) \in Q$ |
+| H2 | $\sum_{s : k \in K_s} y_{s,d,q} \le 1 \quad \forall g \in G, k \in K_g, (d,q) \in Q$ |
+| H3 | $\sum_{s \in S^R} v_{s,r,d,q} \le 1$ with $v_{s,r,d,q} \ge y_{s,d,q} + z_{s,r} - 1$, $\ \forall r, (d,q)$ |
+| H4 | $\sum_{(d,p) \in F_s} x_{s,d,p} = 1 \ \forall s \in S$; $\ \sum_{r} z_{s,r} = 1 \ \forall s \in S^R$ |
+| H5 | $x_{s,d,p} = 0$ if $\mathit{occ}_s(d,p) \cap U_t \ne \emptyset$ for some $t \in T_s$ |
+| H6 | $z_{s,r} = 0$ if $\mathit{cap}_r < n_s$ |
+| H7 | $z_{s,r} = 0$ if $\mathit{type}_r \ne \sigma_s$ |
+| H8 | $x_{s,\tau^\pi_s} = 1$; $\ z_{s,\rho^\pi_s} = 1$ when the Pin has a Room |
+| H9 | $\sum_{s \in l,\ \ell_s = \lambda} x_{s,d,p} = \sum_{s \in l',\ \ell_s = \lambda} x_{s,d,p} \quad \forall b \in \mathcal{B}, \ l, l' \in b, \ \lambda, (d,p)$ |
+| H10 | by construction of $F_s$ |
+
+Notes:
+
+- H2 posts one constraint per cohort, which is exact for Split groups and
+  Electives: French and German Subgroups never share a cohort, French and
+  lab-A always do.
+- H9 states that, for every Session length, the Lessons of a block use the
+  same multiset of starting Slots. The solver may strengthen it by pairing the
+  $k$-th Session of each Lesson (symmetry breaking); the Verifier checks the
+  multiset form, so any pairing is accepted.
+- H5–H8 and H10 are domain restrictions: in optimization mode the solver
+  never creates the excluded variables (domain pruning, ADR-0001).
+
+## 4. Soft constraints and objective
+
+**S1 Gaps.** For a Teacher $t$, busy is
+$b_{t,d,q} = \sum_{s : t \in T_s} y_{s,d,q}$ (boolean by H1). For a Class
+group $g$, busy is $b_{g,d,q} = \max_{s : K_s \cap K_g \ne \emptyset} y_{s,d,q}$
+(a Boolean OR: Subgroups of $g$ may be taught at the same time). With
+prefix/suffix flags
+
+$$\mathit{before}_{e,d,q} = \bigvee_{q' < q} b_{e,d,q'}, \qquad \mathit{after}_{e,d,q} = \bigvee_{q' > q} b_{e,d,q'}$$
+
+a gap is $\mathit{idle}_{e,d,q} = \neg b_{e,d,q} \wedge \mathit{before}_{e,d,q} \wedge \mathit{after}_{e,d,q}$
+and $\mathit{gaps}(e,d) = \sum_q \mathit{idle}_{e,d,q}$. Equivalently, with
+$\mathit{busy}(e,d)$ the busy Periods of $e$ on $d$:
+
+$$\mathit{gaps}(e,d) = \max \mathit{busy} - \min \mathit{busy} + 1 - |\mathit{busy}| \quad (0 \text{ if empty})$$
+
+The model uses the flag form (linear with chained prefixes); the Verifier uses
+the span form; a property test keeps them equal (S7 of the feature).
+Subgroup-level gaps are not counted in v1.
+
+**S2 Spread.** Sessions of a Lesson on Day $d$:
+$c_{l,d} = \sum_{s \in l} \sum_{p} x_{s,d,p}$; excess
+$e_{l,d} \ge c_{l,d} - 1$, $e_{l,d} \ge 0$. A Double period counts once.
+
+**S3 Undesired slots.** $u = \sum_{t} \sum_{s : t \in T_s} \sum_{(d,q) \in N_t} y_{s,d,q}$:
+one point per Teacher and occupied undesired Period.
+
+**S4 Changes.** For each Session with a Reference assignment:
+$m_s \ge 1 - x_{s,\tau^\alpha_s}$ and, when $s \in S^R$ and the reference has
+a Room, $m_s \ge 1 - z_{s,r^\alpha_s}$. If $\tau^\alpha_s \notin F_s$ then
+$m_s = 1$. Sessions without a Reference assignment cost nothing.
+
+**Objective.**
+
+$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + w_3\, u + w_4 \sum_s m_s$$
+
+All terms are integers. Hard constraints are constraints, not penalties, so
+there is no hard score level (ADR-0001).
+
+## 5. CP-SAT mapping
+
+- **Optimization mode.** Variables only for pruned domains (H5–H8, H10);
+  `ExactlyOne` for H4; `AtMostOne`/linear for H1–H3. H1–H3 may instead use
+  interval variables and `NoOverlap` (one per Teacher, cohort and Room) on a
+  linear time axis $d \cdot n + p$; the engine spike measures both.
+- **Warm start.** The Reference timetable seeds `addHint` on $x$ and $z$.
+- **Diagnosis mode** (PRD FR-4). Hard constraints are grouped by cause, and
+  each group is enforced only if its assumption literal holds:
+
+  | Group | Constraints |
+  |---|---|
+  | Availability of Teacher $t$ | H5 for $t$ |
+  | Load of Lesson $l$ | H4 for the Sessions of $l$ ($\le 1$ always, $= 1$ under the literal) |
+  | Room requirement of Lesson $l$ | H6–H7 for the Sessions of $l$ |
+  | Pin of Session $s$ | H8 for $s$ |
+  | Block $b$ | H9 for $b$ |
+  | Clashes of Teacher $t$ / Class group $g$ / Room $r$ | H1 / H2 / H3 for that resource |
+
+  Domains are not pruned in this mode (pruning would hide the cause). On
+  infeasibility, `sufficientAssumptionsForInfeasibility()` returns a core,
+  shrunk to a minimal one by deletion or QuickXplain, then rendered as
+  Spanish text from the groups. H10 stays structural.
+
+## 6. Size
+
+For the reference instance (PRD §8: 35 Slots, about 225 Sessions) the start
+variables number at most $225 \times 35 \approx 7{,}900$ booleans before
+pruning, plus Room variables only for the Sessions that require a Room type.
