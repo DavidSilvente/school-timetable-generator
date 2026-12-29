@@ -7,10 +7,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.NavigableSet;
+import java.util.TreeSet;
 import java.util.function.Function;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -85,6 +85,9 @@ final class CsvImport {
   private final Map<String, Location> defined = new HashMap<>();
 
   private final List<String> days = new ArrayList<>();
+  private final Map<String, Integer> dayIndex = new HashMap<>();
+  private final NavigableSet<Integer> dayNameLengths = new TreeSet<>();
+  private final Map<String, Integer> periodIndex = new HashMap<>();
   private final List<ProblemDocument.PeriodDoc> periods = new ArrayList<>();
 
   private CsvImport() {}
@@ -274,26 +277,26 @@ final class CsvImport {
   }
 
   private void readDays() {
-    Set<String> names = new HashSet<>();
     days.addAll(
         rows(
             Table.DAYS,
             row -> {
-              if (!names.add(row.get("name"))) {
-                throw row.fail("el día «%s» está repetido.".formatted(row.get("name")));
+              String name = row.get("name");
+              if (dayIndex.putIfAbsent(name, dayIndex.size()) != null) {
+                throw row.fail("el día «%s» está repetido.".formatted(name));
               }
-              return row.get("name");
+              dayNameLengths.add(name.length());
+              return name;
             }));
   }
 
   private void readPeriods() {
-    Set<String> labels = new HashSet<>();
     periods.addAll(
         rows(
             Table.PERIODS,
             row -> {
               String label = row.get("label");
-              if (!labels.add(label)) {
+              if (periodIndex.putIfAbsent(label, periodIndex.size()) != null) {
                 throw row.fail("el periodo «%s» está repetido.".formatted(label));
               }
               String breakAfter = row.get("breakAfter");
@@ -417,19 +420,33 @@ final class CsvImport {
 
   /** A slot written as "{day name} {period label}", such as "Lunes 1.ª". */
   private ProblemDocument.SlotDoc slot(Row row, String text) {
+    ProblemDocument.SlotDoc found = null;
+    int lastDay = -1;
     String unknownPeriod = null;
-    for (int day = 0; day < days.size(); day++) {
-      String prefix = days.get(day) + " ";
-      if (!text.startsWith(prefix)) {
+    // Looks up only the prefixes as long as some day name, not every day.
+    for (int length : dayNameLengths) {
+      if (length >= text.length()) {
+        break;
+      }
+      if (text.charAt(length) != ' ') {
         continue;
       }
-      String label = text.substring(prefix.length());
-      for (int period = 0; period < periods.size(); period++) {
-        if (periods.get(period).label().equals(label)) {
-          return new ProblemDocument.SlotDoc(day, period);
-        }
+      Integer day = dayIndex.get(text.substring(0, length));
+      if (day == null) {
+        continue;
       }
-      unknownPeriod = label;
+      String label = text.substring(length + 1);
+      Integer period = periodIndex.get(label);
+      // Names with spaces can read two ways: the earliest day wins.
+      if (period != null && (found == null || day < found.day())) {
+        found = new ProblemDocument.SlotDoc(day, period);
+      } else if (period == null && day > lastDay) {
+        lastDay = day;
+        unknownPeriod = label;
+      }
+    }
+    if (found != null) {
+      return found;
     }
     if (unknownPeriod != null) {
       throw row.fail("el periodo «%s» no existe.".formatted(unknownPeriod));

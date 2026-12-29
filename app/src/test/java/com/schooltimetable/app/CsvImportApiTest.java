@@ -1,6 +1,7 @@
 package com.schooltimetable.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -349,6 +351,50 @@ class CsvImportApiTest extends ApiTest {
       }
     }
     assertThat(problemCount()).isEqualTo(before);
+  }
+
+  @Test
+  void manySlotsOfAGridWithManyDaysAreResolvedInTime() {
+    var days = new StringBuilder("name\n");
+    for (int day = 0; day < 50_000; day++) {
+      days.append('d').append(day).append('\n');
+    }
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    files.put("days.csv", days.toString());
+    files.put(
+        "teachers.csv",
+        "id;name;unavailable\nT1;Ana;" + "d49999 1.ª|".repeat(100_000) + "d49999 9.ª\n");
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10),
+        () -> assertRejected(uploads(files), "teachers.csv, línea 2: el periodo «9.ª» no existe."));
+  }
+
+  /** "Lunes A 1" reads as day "Lunes A" period "1" and as day "Lunes" period "A 1". */
+  @Test
+  void aSlotThatReadsTwoWaysTakesTheEarliestDay() throws Exception {
+    Map<String, String> files = namesWithSpaces("Lunes A 1");
+
+    var created = upload("IES", uploads(files));
+
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+    assertThat(document(tree(created).get("id").asString()).at("/teachers/0/unavailable"))
+        .isEqualTo(JSON.readTree("[{\"day\": 0, \"period\": 0}]"));
+  }
+
+  @Test
+  void anUnknownPeriodIsTheRestAfterTheLatestDayThatMatches() throws Exception {
+    assertRejected(
+        uploads(namesWithSpaces("Lunes A 9")),
+        "teachers.csv, línea 2: el periodo «A 9» no existe.");
+  }
+
+  private static Map<String, String> namesWithSpaces(String slot) {
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    files.put("days.csv", "name\nLunes A\nLunes\n");
+    files.put("periods.csv", "label;breakAfter\n1;false\nA 1;false\n");
+    files.put("teachers.csv", "id;name;unavailable\nT1;Ana;" + slot + "\n");
+    return files;
   }
 
   @Test

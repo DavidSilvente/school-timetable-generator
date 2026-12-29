@@ -30,9 +30,10 @@ export function ProblemsPage() {
     const input = event.currentTarget;
     const files = [...(input.files ?? [])];
     const [first] = files;
-    if (!first) return;
     setImportError(undefined);
     setCsvFiles(undefined);
+    // A cancelled file dialog leaves the input empty.
+    if (!first) return;
     const named = (extension: string) => (file: File) => file.name.toLowerCase().endsWith(extension);
     if (files.every(named('.csv'))) {
       setCsvFiles({ files, input });

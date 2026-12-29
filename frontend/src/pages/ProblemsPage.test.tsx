@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { fakeFetch } from '../fake-fetch';
@@ -96,4 +96,24 @@ it.each([
   await userEvent.upload(await fileInput(), csv('lessons.csv'));
   expect(screen.getByLabelText<HTMLInputElement>('Nombre del problema').value).toBe('IES');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('forgets the chosen CSV files and any alert when the selection becomes empty', async () => {
+  const fetch = fakeFetch({ 'GET /api/problems': { body: [] } });
+  render(<ProblemsPage />);
+  const input = await fileInput();
+  const cancel = () => fireEvent.change(input, { target: { files: [] } });
+
+  await userEvent.upload(input, csv('days.csv'));
+  cancel();
+
+  expect(screen.queryByLabelText('Nombre del problema')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Importar' })).toBeNull();
+
+  await userEvent.upload(input, [new File(['{}'], 'ies.json'), csv('days.csv')]);
+  expect(screen.getByRole('alert')).toBeDefined();
+  cancel();
+
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(posts(fetch)).toHaveLength(0);
 });
