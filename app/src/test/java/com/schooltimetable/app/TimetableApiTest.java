@@ -667,6 +667,102 @@ class TimetableApiTest extends ApiTest {
     assertNotFound(get(path + "/export.csv"), "No existe el horario");
   }
 
+  /** Every Soft constraint costs a different amount, so the Penalties are told apart. */
+  private static final String PENALTY_PROBLEM =
+      """
+      {
+        "name": "IES Penalizaciones",
+        "grid": {"days": ["Lunes", "Martes"],
+                 "periods": [{"label": "1ª", "breakAfter": false}, {"label": "2ª", "breakAfter": false},
+                             {"label": "3ª", "breakAfter": false}, {"label": "4ª", "breakAfter": false}]},
+        "teachers": [{"id": "T1", "name": "Ana", "undesired": [{"day": 0, "period": 0},
+                       {"day": 1, "period": 1}, {"day": 1, "period": 2}]},
+                     {"id": "T2", "name": "Luis"}],
+        "studentSets": [{"id": "1A", "name": "1º ESO A", "size": 25},
+                        {"id": "1B", "name": "1º ESO B", "size": 24}],
+        "rooms": [],
+        "subjects": [{"id": "MAT", "name": "Matemáticas"}],
+        "lessons": [
+          {"id": "L1", "subjectId": "MAT", "teacherIds": ["T1"], "studentSetIds": ["1A"],
+           "sessionLengths": [1, 1]},
+          {"id": "L2", "subjectId": "MAT", "teacherIds": ["T2"], "studentSetIds": ["1A"],
+           "sessionLengths": [1]},
+          {"id": "L3", "subjectId": "MAT", "teacherIds": ["T1"], "studentSetIds": ["1B"],
+           "sessionLengths": [2]}
+        ],
+        "weights": {"gaps": 5, "spread": 3, "undesiredSlots": 2, "changes": 1}
+      }
+      """;
+
+  @Test
+  void theScoreListsEachPenaltyWithItsSessionsByConstraintAndCost() throws Exception {
+    String id = knownPenalties(PENALTY_PROBLEM);
+
+    JsonNode timetable = tree(get("/api/timetables/" + id));
+    JsonNode score = timetable.at("/report/softScore");
+
+    assertThat(score.propertyNames()).containsExactly("total", "byConstraint", "penalties");
+    assertThat(score.get("penalties"))
+        .isEqualTo(
+            JSON.readTree(
+                """
+                [{"constraint": "GAPS", "entityKind": "CLASS_GROUP", "entityId": "1A", "day": 0,
+                  "count": 1, "cost": 5, "sessions": [{"lessonId": "L1", "index": 0},
+                    {"lessonId": "L1", "index": 1}, {"lessonId": "L2", "index": 0}]},
+                 {"constraint": "GAPS", "entityKind": "TEACHER", "entityId": "T1", "day": 0,
+                  "count": 1, "cost": 5, "sessions": [{"lessonId": "L1", "index": 0},
+                    {"lessonId": "L1", "index": 1}]},
+                 {"constraint": "SPREAD", "entityKind": "LESSON", "entityId": "L1", "day": 0,
+                  "count": 1, "cost": 3, "sessions": [{"lessonId": "L1", "index": 0},
+                    {"lessonId": "L1", "index": 1}]},
+                 {"constraint": "UNDESIRED_SLOTS", "entityKind": "TEACHER", "entityId": "T1",
+                  "day": 1, "count": 2, "cost": 4, "sessions": [{"lessonId": "L3", "index": 0}]},
+                 {"constraint": "UNDESIRED_SLOTS", "entityKind": "TEACHER", "entityId": "T1",
+                  "day": 0, "count": 1, "cost": 2, "sessions": [{"lessonId": "L1", "index": 0}]},
+                 {"constraint": "CHANGES", "entityKind": "SESSION", "entityId": "L3#0",
+                  "day": null, "count": 1, "cost": 1,
+                  "sessions": [{"lessonId": "L3", "index": 0}]}]
+                """));
+    assertThat(score.get("total").asInt()).isEqualTo(20);
+    assertThat(score.get("byConstraint"))
+        .isEqualTo(
+            JSON.readTree("{\"GAPS\": 10, \"SPREAD\": 3, \"UNDESIRED_SLOTS\": 6, \"CHANGES\": 1}"));
+    assertThat(tree(get("/api/timetables/" + version(id, "Final"))).at("/report/softScore"))
+        .isEqualTo(score);
+  }
+
+  @Test
+  void aConstraintWithZeroWeightHasNoPenalties() throws Exception {
+    String id =
+        knownPenalties(
+            PENALTY_PROBLEM.replace(
+                "\"spread\": 3, \"undesiredSlots\": 2, \"changes\": 1",
+                "\"spread\": 0, \"undesiredSlots\": 2, \"changes\": 0"));
+
+    JsonNode score = tree(get("/api/timetables/" + id)).at("/report/softScore");
+
+    assertThat(score.get("penalties").findValuesAsString("constraint"))
+        .containsExactly("GAPS", "GAPS", "UNDESIRED_SLOTS", "UNDESIRED_SLOTS");
+    assertThat(score.get("total").asInt()).isEqualTo(16);
+  }
+
+  /** A regeneration moved to known Slots, one Session away from its Reference. */
+  private String knownPenalties(String problem) throws IOException, InterruptedException {
+    String source = solvedTimetable(importProblem(problem));
+    place(source, 0);
+    String id = regenerate(source);
+    place(id, 1);
+    return id;
+  }
+
+  private void place(String id, int doubleStart) throws IOException, InterruptedException {
+    String path = "/api/timetables/" + id + "/assignments/";
+    put(path + "L1/0", "{\"day\": 0, \"period\": 0}");
+    put(path + "L1/1", "{\"day\": 0, \"period\": 2}");
+    put(path + "L2/0", "{\"day\": 0, \"period\": 3}");
+    put(path + "L3/0", "{\"day\": 1, \"period\": " + doubleStart + "}");
+  }
+
   private String version(String timetableId, String name) throws IOException, InterruptedException {
     HttpResponse<String> created =
         post(

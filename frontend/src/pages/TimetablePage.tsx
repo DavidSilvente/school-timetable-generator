@@ -7,18 +7,19 @@ import {
   pinSession,
   startRegeneration,
   unpinSession,
+  type Penalty,
   type ProblemDocument,
   type SessionRef,
   type SlotRef,
-  type SoftConstraint,
   type Timetable,
 } from '../api';
-import { describeViolation, softLabels } from '../conflicts';
+import { describeViolation } from '../conflicts';
 import { emptyHistory, record, redone, undone, type Position } from '../history';
 import { entities, placeSessions, sessionKey, type Card, type View } from '../timetable';
 import { errorText, useLoad } from '../useLoad';
 import { HistoryButtons } from './HistoryButtons';
 import { SaveVersionForm } from './SaveVersionForm';
+import { penaltyKey, ScorePanel } from './ScorePanel';
 import { SolveForm } from './SolveForm';
 import { TimetableGrid } from './TimetableGrid';
 
@@ -48,6 +49,8 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
   const [selected, setSelected] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [history, setHistory] = useState(emptyHistory);
+  // The Penalty whose Sessions are highlighted in the grid.
+  const [chosen, setChosen] = useState<string>();
   // Overlapping moves would be sent from a stale history.
   const moving = useRef(false);
 
@@ -62,12 +65,32 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
   const conflicts = new Set(violations.flatMap((v) => v.sessions.map(sessionKey)));
   const pinned = new Set((document.pins ?? []).map(sessionKey));
 
+  const causing = softScore.penalties.find((penalty) => penaltyKey(penalty) === chosen);
+  const highlighted = new Set(causing?.sessions.map(sessionKey));
+
   const version = timetable.name;
+
+  function choose(penalty: Penalty) {
+    const key = penaltyKey(penalty);
+    if (key === chosen) {
+      setChosen(undefined);
+      return;
+    }
+    setChosen(key);
+    const shown = new Set(cards.map(sessionKey));
+    if (penalty.sessions.every((session) => shown.has(sessionKey(session)))) return;
+    // A Lesson or Session Penalty names no Teacher or Class group, so the view stays.
+    if (penalty.entityKind === 'TEACHER' || penalty.entityKind === 'CLASS_GROUP') {
+      setView(penalty.entityKind === 'TEACHER' ? 'teacher' : 'group');
+      setSelected(penalty.entityId);
+    }
+  }
 
   async function send(session: SessionRef, position: Position, onSuccess: () => void) {
     if (moving.current) return;
     moving.current = true;
     setActionError(undefined);
+    setChosen(undefined);
     try {
       const updated = await moveSession(timetableId, session, position);
       setData({ problem, timetable: updated });
@@ -130,14 +153,24 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         document={document}
         submitLabel="Regenerar"
         busyLabel="Regenerando…"
-        start={(timeLimitSeconds) => startRegeneration(timetableId, timeLimitSeconds)}
+        start={(timeLimitSeconds) => {
+          setChosen(undefined);
+          return startRegeneration(timetableId, timeLimitSeconds);
+        }}
       />
       <p>
         <a href={exportCsvPath(timetableId)} download>
           Exportar CSV
         </a>
       </p>
-      {version === null && <SaveVersionForm timetableId={timetableId} />}
+      {version === null && (
+        <SaveVersionForm
+          timetableId={timetableId}
+          onSave={() => {
+            setChosen(undefined);
+          }}
+        />
+      )}
       <div className="selectors">
         <label>
           Vista
@@ -181,6 +214,7 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         lanes={lanes}
         conflicts={conflicts}
         pinned={pinned}
+        highlighted={highlighted}
         showStudentSets={view !== 'group'}
         readOnly={version !== null}
         onMove={move}
@@ -199,20 +233,7 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
             </ul>
           )}
         </section>
-        <section aria-labelledby="score-title">
-          <h2 id="score-title">Puntuación</h2>
-          <p>Puntuación total: {softScore.total}</p>
-          <p>
-            <small>Cuanto menor, mejor.</small>
-          </p>
-          <ul>
-            {(Object.keys(softLabels) as SoftConstraint[]).map((constraint) => (
-              <li key={constraint}>
-                {softLabels[constraint]}: {softScore.byConstraint[constraint]}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <ScorePanel document={document} softScore={softScore} chosen={chosen} onChoose={choose} />
       </div>
     </>
   );

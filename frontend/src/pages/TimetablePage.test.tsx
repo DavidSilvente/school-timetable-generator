@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { App } from '../App';
-import type { ProblemDocument, Timetable } from '../api';
+import type { Penalty, ProblemDocument, SoftConstraint, Timetable } from '../api';
 import { FakeEventSource } from '../fake-event-source';
 import { fakeFetch } from '../fake-fetch';
 import { document, infeasible, timetable, unsolvable } from '../fixtures';
@@ -34,8 +34,8 @@ it('moves a card by drag and drop and shows the recomputed conflicts', async () 
   render(<TimetablePage timetableId="tt1" />);
   const card = await screen.findByRole('button', { name: 'Matemáticas, Ana, Lunes 1ª' });
   expect(screen.getByText('No hay conflictos.')).toBeDefined();
-  expect(screen.getByText('Puntuación total: 3')).toBeDefined();
-  expect(screen.getByText('Huecos: 2')).toBeDefined();
+  expect(screen.getByText('Penalización 3')).toBeDefined();
+  expect(screen.getByText('Huecos 2')).toBeDefined();
 
   fireEvent.dragStart(card, { dataTransfer });
   fireEvent.drop(screen.getByTestId('cell-0-1'));
@@ -264,7 +264,11 @@ const regenerated = (changes: number): Timetable => ({
   basedOn: 'tt0',
   report: {
     ...timetable.report,
-    softScore: { total: changes, byConstraint: { GAPS: 0, SPREAD: 0, UNDESIRED_SLOTS: 0, CHANGES: changes } },
+    softScore: {
+      total: changes,
+      byConstraint: { GAPS: 0, SPREAD: 0, UNDESIRED_SLOTS: 0, CHANGES: changes },
+      penalties: [],
+    },
   },
 });
 const weights = (changes: number) => ({ weights: { gaps: 1, spread: 1, undesiredSlots: 1, changes } });
@@ -550,4 +554,189 @@ it('shows a version read-only', async () => {
 
   fireEvent.keyDown(globalThis.document.body, { key: 'z', ctrlKey: true });
   expect(puts(fetch)).toEqual([]);
+});
+
+const penalty = (
+  constraint: SoftConstraint,
+  entityKind: Penalty['entityKind'],
+  entityId: string,
+  day: number | null,
+  count: number,
+  cost: number,
+  ...sessions: [string, number][]
+): Penalty => ({
+  constraint, entityKind, entityId, day, count, cost,
+  sessions: sessions.map(([lessonId, index]) => ({ lessonId, index })),
+});
+
+const scored: Timetable = {
+  ...timetable,
+  report: {
+    ...timetable.report,
+    softScore: {
+      total: 93,
+      byConstraint: { GAPS: 40, SPREAD: 30, UNDESIRED_SLOTS: 23, CHANGES: 0 },
+      penalties: [
+        penalty('GAPS', 'TEACHER', 'T1', 0, 2, 20, ['L1', 0], ['L2', 0]),
+        penalty('GAPS', 'TEACHER', 'T2', 3, 2, 20, ['L3', 0], ['L4', 0]),
+        penalty('SPREAD', 'LESSON', 'L1', 0, 1, 30, ['L1', 0]),
+        penalty('UNDESIRED_SLOTS', 'CLASS_GROUP', '1B', 1, 1, 23, ['L4', 0]),
+      ],
+    },
+  },
+};
+const week = problem({ grid: { ...document.grid, days: ['Lunes', 'Martes', 'Miércoles', 'Jueves'] } });
+
+async function openScore(report: Timetable = scored, routes: Parameters<typeof fakeFetch>[0] = {}) {
+  fakeFetch({ 'GET /api/timetables/tt1': { body: report }, 'GET /api/problems/p1': week, ...routes });
+  render(<TimetablePage timetableId="tt1" />);
+  return within(await screen.findByRole('region', { name: 'Puntuación' }));
+}
+
+const rows = (panel: Awaited<ReturnType<typeof openScore>>) =>
+  panel.queryAllByRole('button', { pressed: false }).concat(panel.queryAllByRole('button', { pressed: true }))
+    .map((row) => row.textContent);
+const toggle = (name: string) => button(name);
+const highlightedCards = () =>
+  [...globalThis.document.querySelectorAll('.card.highlight')].map((card) => card.getAttribute('aria-label')).sort();
+
+it('expands each constraint into its penalties in the API order', async () => {
+  const panel = await openScore();
+  expect(panel.getByText('Penalización 93')).toBeDefined();
+  expect(panel.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    '▸ Huecos 40',
+    '▸ Sesiones repetidas en el día 30',
+    '▸ Periodos no deseados 23',
+    'Cambios respecto al horario de referencia 0',
+  ]);
+  expect(panel.queryByRole('button', { name: /^Cambios/ })).toBeNull();
+  const gaps = toggle('Huecos 40');
+  expect(gaps.getAttribute('aria-expanded')).toBe('false');
+  expect(panel.queryByRole('button', { name: /^Ana/ })).toBeNull();
+
+  await userEvent.click(gaps);
+  expect(gaps.getAttribute('aria-expanded')).toBe('true');
+  expect(gaps.textContent).toBe('▾ Huecos 40');
+  expect(rows(panel)).toEqual(['Ana · Lunes · 2 huecos · 20', 'Luis · Jueves · 2 huecos · 20']);
+
+  await userEvent.click(gaps);
+  expect(gaps.getAttribute('aria-expanded')).toBe('false');
+  expect(panel.queryByRole('button', { name: /^Ana/ })).toBeNull();
+});
+
+it.each([
+  ['GAPS', 'TEACHER', 'T1', 0, 1, 'Huecos', 'Ana · Lunes · 1 hueco · 7'],
+  ['GAPS', 'CLASS_GROUP', '1A', 1, 3, 'Huecos', '1º ESO A · Martes · 3 huecos · 7'],
+  ['SPREAD', 'LESSON', 'L1', 0, 1, 'Sesiones repetidas en el día', 'Matemáticas (1º ESO A) · Lunes · 1 sesión repetida · 7'],
+  ['SPREAD', 'LESSON', 'L1', 0, 2, 'Sesiones repetidas en el día', 'Matemáticas (1º ESO A) · Lunes · 2 sesiones repetidas · 7'],
+  ['UNDESIRED_SLOTS', 'TEACHER', 'T2', 0, 1, 'Periodos no deseados', 'Luis · Lunes · 1 periodo no deseado · 7'],
+  ['UNDESIRED_SLOTS', 'TEACHER', 'T2', 0, 2, 'Periodos no deseados', 'Luis · Lunes · 2 periodos no deseados · 7'],
+  ['CHANGES', 'SESSION', 'L1#1', null, 1, 'Cambios respecto al horario de referencia', 'Matemáticas (1º ESO A), sesión 2 · 1 cambio · 7'],
+] as const)('names the %s penalty of a %s with its unit', async (constraint, kind, id, day, count, label, row) => {
+  const panel = await openScore({
+    ...timetable,
+    report: {
+      ...timetable.report,
+      softScore: {
+        total: 7,
+        byConstraint: { GAPS: 0, SPREAD: 0, UNDESIRED_SLOTS: 0, CHANGES: 0, [constraint]: 7 },
+        penalties: [penalty(constraint, kind, id, day, count, 7, ['L1', 1])],
+      },
+    },
+  });
+  await userEvent.click(toggle(`${label} 7`));
+  expect(rows(panel)).toEqual([row]);
+});
+
+it('highlights exactly the sessions of the chosen penalty and toggles them off', async () => {
+  await openScore();
+  await userEvent.click(toggle('Huecos 40'));
+  await userEvent.click(toggle('Sesiones repetidas en el día 30'));
+  const ana = button('Ana · Lunes · 2 huecos · 20');
+  const spread = button('Matemáticas (1º ESO A) · Lunes · 1 sesión repetida · 30');
+  expect(highlightedCards()).toEqual([]);
+
+  await userEvent.click(ana);
+  expect(ana.getAttribute('aria-pressed')).toBe('true');
+  expect(highlightedCards()).toEqual(['Francés, Ana, Lunes 2ª', 'Matemáticas, Ana, Lunes 1ª']);
+
+  await userEvent.click(spread);
+  expect(ana.getAttribute('aria-pressed')).toBe('false');
+  expect(spread.getAttribute('aria-pressed')).toBe('true');
+  expect(highlightedCards()).toEqual(['Matemáticas, Ana, Lunes 1ª']);
+
+  await userEvent.click(spread);
+  expect(spread.getAttribute('aria-pressed')).toBe('false');
+  expect(highlightedCards()).toEqual([]);
+});
+
+const viewed = () => [
+  screen.getByLabelText<HTMLSelectElement>('Vista').value,
+  screen.getByLabelText<HTMLSelectElement>(/^(Grupo|Profesor|Aula)$/).value,
+];
+
+it('switches to the view of the Teacher or Class group when its sessions are not shown', async () => {
+  await openScore();
+  await userEvent.click(toggle('Huecos 40'));
+  await userEvent.click(toggle('Periodos no deseados 23'));
+
+  // Every session is in the Class group view already.
+  await userEvent.click(button('Ana · Lunes · 2 huecos · 20'));
+  expect(viewed()).toEqual(['group', '1A']);
+
+  await userEvent.click(button('Luis · Jueves · 2 huecos · 20'));
+  expect(viewed()).toEqual(['teacher', 'T2']);
+  expect(highlightedCards()).toEqual([
+    'Alemán, 1º A Alemán, Luis, Lunes 2ª',
+    'Biología, 1º ESO B, Luis, Laboratorio 1, Lunes 1ª',
+  ]);
+
+  await userEvent.click(button('1º ESO B · Martes · 1 periodo no deseado · 23'));
+  expect(viewed()).toEqual(['teacher', 'T2']);
+  fireEvent.change(screen.getByLabelText('Vista'), { target: { value: 'group' } });
+  await userEvent.click(button('1º ESO B · Martes · 1 periodo no deseado · 23'));
+  await userEvent.click(button('1º ESO B · Martes · 1 periodo no deseado · 23'));
+  expect(viewed()).toEqual(['group', '1B']);
+  expect(highlightedCards()).toEqual(['Biología, Luis, Laboratorio 1, Lunes 1ª']);
+});
+
+async function highlightSpread(routes: Parameters<typeof fakeFetch>[0] = {}) {
+  await openScore(scored, routes);
+  await userEvent.click(toggle('Sesiones repetidas en el día 30'));
+  const row = button('Matemáticas (1º ESO A) · Lunes · 1 sesión repetida · 30');
+  await userEvent.click(row);
+  expect(highlightedCards()).toHaveLength(1);
+  return row;
+}
+
+const cleared = (row: HTMLElement) => {
+  expect(highlightedCards()).toEqual([]);
+  expect(row.getAttribute('aria-pressed')).toBe('false');
+};
+
+it('clears the highlight after a move', async () => {
+  const row = await highlightSpread({
+    [movePath]: { body: { ...scored, assignments: movedTo(0, 1).body.assignments } },
+  });
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+  cleared(row);
+});
+
+it('clears the highlight when a version is saved', async () => {
+  const row = await highlightSpread({
+    'POST /api/timetables/tt1/versions': { status: 201, body: { ...scored, id: 'v1', name: 'Borrador' } },
+  });
+  await userEvent.click(button('Guardar versión'));
+  await screen.findByRole('link', { name: 'Ver versión' });
+  cleared(row);
+});
+
+it('clears the highlight when regenerating', async () => {
+  vi.stubGlobal('EventSource', FakeEventSource);
+  const row = await highlightSpread({
+    'POST /api/timetables/tt1/regenerations': { status: 202, body: { solveId: 's2' } },
+  });
+  await userEvent.click(button('Regenerar'));
+  cleared(row);
 });

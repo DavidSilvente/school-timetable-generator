@@ -2,7 +2,7 @@ import { useState, type SyntheticEvent } from 'react';
 import { saveVersion, type Timetable } from '../api';
 import { errorText } from '../useLoad';
 
-export function SaveVersionForm({ timetableId }: { timetableId: string }) {
+export function SaveVersionForm({ timetableId, onSave }: { timetableId: string; onSave: () => void }) {
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Timetable>();
@@ -10,6 +10,7 @@ export function SaveVersionForm({ timetableId }: { timetableId: string }) {
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
+    onSave();
     setSaving(true);
     setSaved(undefined);
     setError(undefined);

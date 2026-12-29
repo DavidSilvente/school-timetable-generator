@@ -53,7 +53,7 @@ export const timetable: Timetable = {
   report: {
     feasible: true,
     violations: [],
-    softScore: { total: 3, byConstraint: { GAPS: 2, SPREAD: 1, UNDESIRED_SLOTS: 0, CHANGES: 0 } },
+    softScore: { total: 3, byConstraint: { GAPS: 2, SPREAD: 1, UNDESIRED_SLOTS: 0, CHANGES: 0 }, penalties: [] },
   },
 };
 
