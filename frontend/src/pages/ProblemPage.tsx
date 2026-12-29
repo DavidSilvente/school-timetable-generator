@@ -28,7 +28,7 @@ export function ProblemPage({ problemId }: { problemId: string }) {
     return watchSolve(solveId, (event) => {
       setSolving(false);
       if (event.type === 'failed') {
-        setMessage(`No se ha podido generar el horario: ${event.detail}`);
+        setMessage(event.detail);
       } else if (event.timetableId) {
         window.location.hash = `#/timetables/${event.timetableId}`;
       } else {

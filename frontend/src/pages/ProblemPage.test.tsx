@@ -55,7 +55,7 @@ it('opens the timetable when the solve finishes', async () => {
 it.each([
   ['finished', { status: 'INFEASIBLE', timetableId: null }, 'No existe ningún horario que cumpla todas las restricciones obligatorias.'],
   ['finished', { status: 'UNKNOWN', timetableId: null }, 'No se ha encontrado un horario en el tiempo límite. Pruebe con más segundos.'],
-  ['failed', { detail: 'El motor ha fallado.' }, 'No se ha podido generar el horario: El motor ha fallado.'],
+  ['failed', { detail: 'No se ha podido generar el horario.' }, 'No se ha podido generar el horario.'],
 ])('reports a %s event in Spanish', async (type, data, message) => {
   await generate();
   act(() => {

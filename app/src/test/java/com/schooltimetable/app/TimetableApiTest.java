@@ -68,7 +68,7 @@ class TimetableApiTest extends ApiTest {
   }
 
   @Test
-  void aViolationWithoutSlotHasANullSlotAndListingIsNewestFirst() throws Exception {
+  void timetablesAreListedNewestFirst() throws Exception {
     String problemId = importProblem();
     String first = solvedTimetable(problemId);
     String second = solvedTimetable(problemId);
@@ -171,6 +171,43 @@ class TimetableApiTest extends ApiTest {
     assertThat(tree(moved).at("/report/violations").findValuesAsString("constraint"))
         .contains("TEACHER_UNAVAILABLE", "ROOM_TYPE");
     assertThat(assignment(tree(get(path)), "L1").get("roomId").asString()).isEqualTo("NOPE");
+  }
+
+  @Test
+  void aViolationWithoutSlotHasANullSlot() throws Exception {
+    String blockProblem =
+        PROBLEM
+            .replace(
+                "\"unavailable\": [{\"day\": 0, \"period\": 2}]}]",
+                "\"unavailable\": [{\"day\": 0, \"period\": 2}]}, {\"id\": \"T2\", \"name\": \"Luis\"}]")
+            .replace(
+                "\"teacherIds\": [\"T1\"], \"studentSetIds\": [\"1B\"]",
+                "\"teacherIds\": [\"T2\"], \"studentSetIds\": [\"1B\"]")
+            .replace(
+                "  ]\n}",
+                "  ],\n  \"blocks\": [{\"id\": \"B1\", \"lessonIds\": [\"L1\", \"L2\"]}]\n}");
+    assertThat(blockProblem).contains("\"B1\"", "\"T2\"");
+    String path =
+        "/api/timetables/"
+            + solvedTimetable(tree(post("/api/problems", blockProblem)).get("id").asString());
+    JsonNode l1 = assignment(tree(get(path)), "L1");
+    int day = 1 - l1.get("day").asInt();
+
+    HttpResponse<String> moved =
+        put(
+            path + "/assignments/L1/0",
+            "{\"day\": " + day + ", \"period\": 0, \"roomId\": \"LAB1\"}");
+
+    assertThat(moved.statusCode()).isEqualTo(200);
+    JsonNode block =
+        tree(moved)
+            .at("/report/violations")
+            .valueStream()
+            .filter(v -> v.get("constraint").asString().equals("BLOCK_SIMULTANEITY"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(block.has("slot")).isTrue();
+    assertThat(block.get("slot").isNull()).isTrue();
   }
 
   @Test
