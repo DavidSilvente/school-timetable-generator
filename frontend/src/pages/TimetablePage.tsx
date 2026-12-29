@@ -88,6 +88,7 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
       <h1>Horario</h1>
       <Origin timetable={timetable} document={document} />
       <SolveForm
+        document={document}
         submitLabel="Regenerar"
         busyLabel="Regenerando…"
         start={(timeLimitSeconds) => startRegeneration(timetableId, timeLimitSeconds)}

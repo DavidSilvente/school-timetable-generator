@@ -1,4 +1,4 @@
-import type { ProblemDocument, Timetable } from './api';
+import type { Check, Finding, ProblemDocument, Timetable } from './api';
 
 export const document: ProblemDocument = {
   name: 'IES Ejemplo',
@@ -55,3 +55,27 @@ export const timetable: Timetable = {
     softScore: { total: 3, byConstraint: { GAPS: 2, SPREAD: 1, UNDESIRED_SLOTS: 0, CHANGES: 0 } },
   },
 };
+
+export const finding = (check: Check, extra: Partial<Finding> = {}): Finding => ({
+  check, teacherIds: [], studentSetIds: [], roomIds: [], lessonIds: [], blockIds: [], sessions: [],
+  roomType: null, required: null, available: null, slot: null, ...extra,
+});
+
+export const overload = finding('TEACHER_OVERLOAD', { teacherIds: ['T1'], required: 32, available: 30 });
+
+export const unsolvable = {
+  status: 422,
+  body: { title: 'El problema no se puede resolver', detail: 'Hay comprobaciones que fallan.', findings: [overload] },
+};
+
+export const infeasible = (minimal: boolean) => ({
+  status: 'INFEASIBLE',
+  timetableId: null,
+  conflict: {
+    minimal,
+    groups: [
+      { kind: 'TEACHER_AVAILABILITY', entityId: 'T1', sessionIndex: null },
+      { kind: 'LESSON_LOAD', entityId: 'L1', sessionIndex: null },
+    ],
+  },
+});
