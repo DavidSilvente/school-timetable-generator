@@ -52,7 +52,7 @@ public final class TimetableVerifier {
     for (Session session : problem.sessions()) {
       checkSession(session);
     }
-    occupants.forEach(this::checkClashes);
+    occupants.forEach(this::checkOccupiedSlot);
     problem.blocks().forEach(this::checkBlock);
     scoreGaps();
     scoreSpread();
@@ -123,27 +123,27 @@ public final class TimetableVerifier {
         .sum();
   }
 
+  /**
+   * H8. The violation reports what the Pin requires (its start and its Room, if any); the assigned
+   * values are in the Timetable.
+   */
   private void checkPin(Session session, Assignment assignment) {
     problem
         .pinOf(session.id())
         .ifPresent(pin -> {
           boolean otherRoom = pin.roomId().isPresent() && !pin.roomId().equals(assignment.roomId());
           if (otherRoom || !pin.start().equals(assignment.start())) {
-            Set<String> rooms = new TreeSet<>();
-            if (otherRoom) {
-              pin.roomId().ifPresent(rooms::add);
-              assignment.roomId().ifPresent(rooms::add);
-            }
             add(
                 HardConstraint.PIN,
                 session.id(),
-                List.copyOf(rooms),
-                Optional.of(assignment.start()));
+                pin.roomId().stream().toList(),
+                Optional.of(pin.start()));
           }
         });
   }
 
-  private void checkClashes(Slot slot, List<Session> sessions) {
+  /** Checks one occupied Slot: H1 Teacher clash, H5 Teacher availability, H3 and H2 clashes. */
+  private void checkOccupiedSlot(Slot slot, List<Session> sessions) {
     Map<String, List<Session>> byTeacher = new TreeMap<>();
     Map<String, List<Session>> byRoom = new TreeMap<>();
     for (Session session : sessions) {

@@ -276,14 +276,21 @@ class HardConstraintsTest {
     var builder = base().lesson("L1", "T1", "G1", 1).pin("L1", 0, 0, 0);
 
     assertViolations(
-        verify(builder, at("L1", 0, 0, 1)), violation(PIN, 0, 1, List.of(), id("L1", 0)));
+        verify(builder, at("L1", 0, 0, 1)), violation(PIN, 0, 0, List.of(), id("L1", 0)));
   }
 
   @Test
   void reportsAPinnedSessionMovedToAnotherRoom() {
     assertViolations(
         verify(pinnedRoom(), at("L1", 0, 0, 0, "R2")),
-        violation(PIN, 0, 0, List.of("R1", "R2"), id("L1", 0)));
+        violation(PIN, 0, 0, List.of("R1"), id("L1", 0)));
+  }
+
+  @Test
+  void reportsThePinnedRoomWhenOnlyTheStartMoved() {
+    assertViolations(
+        verify(pinnedRoom(), at("L1", 0, 0, 1, "R1")),
+        violation(PIN, 0, 0, List.of("R1"), id("L1", 0)));
   }
 
   @Test
