@@ -12,6 +12,7 @@ import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -241,9 +242,25 @@ public final class TimetableVerifier {
     return session.lesson().studentSetIds().stream().anyMatch(a -> problem.overlaps(a, setId));
   }
 
+  private record Placement(Slot start, int length) implements Comparable<Placement> {
+
+    private static final Comparator<Placement> ORDER =
+        Comparator.comparing(Placement::start).thenComparingInt(Placement::length);
+
+    @Override
+    public int compareTo(Placement other) {
+      return ORDER.compare(this, other);
+    }
+  }
+
+  /**
+   * H9 (S5.7). A Block with a Session that is unassigned, assigned twice or does not fit is skipped
+   * on purpose: H4 or H10 already reports that Session, and comparing incomplete placements would
+   * report the same fault again.
+   */
   private void checkBlock(SimultaneousBlock block) {
     List<Session> sessions = new ArrayList<>();
-    Set<List<String>> placements = new LinkedHashSet<>();
+    Set<List<Placement>> placements = new LinkedHashSet<>();
     for (String lessonId : block.lessonIds()) {
       List<Session> own = problem.lesson(lessonId).orElseThrow().sessions();
       if (!own.stream().allMatch(s -> fits(s) && !duplicated.contains(s.id()))) {
@@ -251,7 +268,10 @@ public final class TimetableVerifier {
       }
       sessions.addAll(own);
       placements.add(
-          own.stream().map(s -> assigned.get(s.id()).start() + "x" + s.length()).sorted().toList());
+          own.stream()
+              .map(s -> new Placement(assigned.get(s.id()).start(), s.length()))
+              .sorted()
+              .toList());
     }
     if (placements.size() > 1) {
       violations.add(
