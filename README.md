@@ -5,6 +5,8 @@ timetables with a constraint solver (Google OR-Tools CP-SAT).
 
 Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API).
 
+Limits: a request body to `/api` over 5 MB is rejected with `413`; at most 10 solves wait behind the running one, one more gets `429`; an ended solve is forgotten after 1 hour (its events and cancellation then answer `404`; stored timetables are kept).
+
 ## Run
 
 With Docker Compose (PostgreSQL and the app, on <http://localhost:8080>, reachable from this machine only):
