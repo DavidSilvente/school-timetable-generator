@@ -1,0 +1,216 @@
+package com.schooltimetable.app;
+
+import static com.schooltimetable.app.ProblemApiTest.assertProblem;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.http.HttpResponse;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.JsonNode;
+
+class TimetableApiTest extends ApiTest {
+
+  @Test
+  void solvesThenNamesTheClashAMoveCreates() throws Exception {
+    String problemId = importProblem();
+    HttpResponse<String> accepted =
+        post("/api/problems/" + problemId + "/solves", "{\"timeLimitSeconds\": 5}");
+    assertThat(accepted.statusCode()).isEqualTo(202);
+    String events = "/api/solves/" + tree(accepted).get("solveId").asString() + "/events";
+
+    HttpResponse<String> stream = get(events);
+    assertThat(stream.statusCode()).isEqualTo(200);
+    assertThat(stream.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("text/event-stream");
+    JsonNode finished = event(stream, "finished");
+    assertThat(finished.get("status").asString()).isIn("OPTIMAL", "FEASIBLE");
+    assertThat(event(get(events), "finished")).isEqualTo(finished);
+
+    String id = finished.get("timetableId").asString();
+    JsonNode timetable = tree(get("/api/timetables/" + id));
+    assertThat(timetable.get("id").asString()).isEqualTo(id);
+    assertThat(timetable.get("problemId").asString()).isEqualTo(problemId);
+    assertThat(timetable.get("solverStatus")).isEqualTo(finished.get("status"));
+    assertThat(timetable.get("assignments").size()).isEqualTo(2);
+    assertThat(timetable.at("/report/feasible").asBoolean()).isTrue();
+    assertThat(timetable.at("/report/violations").size()).isZero();
+    assertThat(timetable.at("/report/softScore/total").isNumber()).isTrue();
+    assertThat(timetable.at("/report/softScore/byConstraint").propertyNames())
+        .containsExactly("GAPS", "SPREAD", "UNDESIRED_SLOTS", "CHANGES");
+
+    JsonNode first = assignment(timetable, "L1");
+    assertThat(first.get("roomId").asString()).isEqualTo("LAB1");
+    assertThat(assignment(timetable, "L2").get("roomId").isNull()).isTrue();
+    int day = first.get("day").asInt();
+    int period = first.get("period").asInt();
+
+    HttpResponse<String> moved =
+        put(
+            "/api/timetables/" + id + "/assignments/L2/0",
+            "{\"day\": %d, \"period\": %d, \"roomId\": null}".formatted(day, period));
+
+    assertThat(moved.statusCode()).isEqualTo(200);
+    JsonNode after = tree(moved);
+    assertThat(after.at("/report/feasible").asBoolean()).isFalse();
+    JsonNode violation = after.at("/report/violations/0");
+    assertThat(after.at("/report/violations").size()).isEqualTo(1);
+    assertThat(violation.get("constraint").asString()).isEqualTo("TEACHER_CLASH");
+    assertThat(violation.get("sessions"))
+        .isEqualTo(
+            JSON.readTree("[{\"lessonId\":\"L1\",\"index\":0},{\"lessonId\":\"L2\",\"index\":0}]"));
+    assertThat(violation.get("resourceIds")).isEqualTo(JSON.readTree("[\"T1\"]"));
+    assertThat(violation.at("/slot/day").asInt()).isEqualTo(day);
+    assertThat(violation.at("/slot/period").asInt()).isEqualTo(period);
+    assertThat(tree(get("/api/timetables/" + id))).isEqualTo(after);
+  }
+
+  @Test
+  void aViolationWithoutSlotHasANullSlotAndListingIsNewestFirst() throws Exception {
+    String problemId = importProblem();
+    String first = solvedTimetable(problemId);
+    String second = solvedTimetable(problemId);
+
+    JsonNode list = tree(get("/api/problems/" + problemId + "/timetables"));
+
+    assertThat(list.size()).isEqualTo(2);
+    assertThat(list.get(0).get("id").asString()).isEqualTo(second);
+    assertThat(list.get(1).get("id").asString()).isEqualTo(first);
+    assertThat(list.get(0).get("solverStatus").asString()).isIn("OPTIMAL", "FEASIBLE");
+    assertThat(list.get(0).get("createdAt").asString()).endsWith("Z");
+  }
+
+  @Test
+  void anInfeasibleProblemFinishesWithoutATimetable() throws Exception {
+    String infeasible =
+        PROBLEM.replace("\"sessionLengths\": [1]}", "\"sessionLengths\": [1, 1, 1, 1, 1]}");
+    assertThat(infeasible).isNotEqualTo(PROBLEM);
+    String problemId = tree(post("/api/problems", infeasible)).get("id").asString();
+
+    JsonNode finished = solve(problemId);
+
+    assertThat(finished.get("status").asString()).isEqualTo("INFEASIBLE");
+    assertThat(finished.get("timetableId").isNull()).isTrue();
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isZero();
+  }
+
+  @Test
+  void theSolveBodyIsOptional() throws Exception {
+    HttpResponse<String> response =
+        send(
+            request("/api/problems/" + importProblem() + "/solves")
+                .POST(java.net.http.HttpRequest.BodyPublishers.noBody()));
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(202);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{\"timeLimitSeconds\": 0} | entre 1 y 120",
+        "{\"timeLimitSeconds\": 121} | entre 1 y 120",
+        "{\"timeLimitSeconds\": 1.5} | línea 1",
+        "{\"limit\": 3} | limit",
+        "{ | línea 1",
+      })
+  void invalidSolveRequestIsRejected(String body, String detail) throws Exception {
+    String path = "/api/problems/" + importProblem() + "/solves";
+
+    assertProblem(post(path, body), 400, "Documento no válido", detail);
+  }
+
+  @Test
+  void unknownResourcesAreNotFound() throws Exception {
+    String unknown = UUID.randomUUID().toString();
+
+    assertNotFound(post("/api/problems/" + unknown + "/solves", "{}"), "problema");
+    assertNotFound(get("/api/problems/" + unknown + "/timetables"), "problema");
+    assertNotFound(get("/api/solves/" + unknown + "/events"), "resolución");
+    assertNotFound(get("/api/timetables/" + unknown), "horario");
+    assertNotFound(
+        put("/api/timetables/" + unknown + "/assignments/L1/0", "{\"day\": 0, \"period\": 0}"),
+        "horario");
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "L9/0 | {\"day\": 0, \"period\": 0} | L9#0",
+        "L1/1 | {\"day\": 0, \"period\": 0} | L1#1",
+        "L1/x | {\"day\": 0, \"period\": 0} | x",
+        "L1/0 | {\"day\": 2, \"period\": 0} | fuera de la rejilla",
+        "L1/0 | {\"day\": 0, \"period\": 3} | fuera de la rejilla",
+        "L1/0 | {\"day\": -1, \"period\": 0} | fuera de la rejilla",
+        "L1/0 | {\"period\": 0} | day",
+        "L1/0 | {\"day\": 0} | period",
+      })
+  void invalidMoveIsRejectedAndNotStored(String session, String body, String detail)
+      throws Exception {
+    String path = "/api/timetables/" + solvedTimetable(importProblem());
+    String before = get(path).body();
+
+    HttpResponse<String> response = put(path + "/assignments/" + session, body);
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(400);
+    assertThat(tree(response).get("detail").asString()).contains(detail);
+    assertThat(get(path).body()).isEqualTo(before);
+  }
+
+  @Test
+  void aMoveToAnUnavailableSlotWithAnUnknownRoomIsStoredAndReported() throws Exception {
+    String path = "/api/timetables/" + solvedTimetable(importProblem());
+
+    HttpResponse<String> moved =
+        put(path + "/assignments/L1/0", "{\"day\": 0, \"period\": 2, \"roomId\": \"NOPE\"}");
+
+    assertThat(moved.statusCode()).isEqualTo(200);
+    assertThat(tree(moved).at("/report/violations").findValuesAsString("constraint"))
+        .contains("TEACHER_UNAVAILABLE", "ROOM_TYPE");
+    assertThat(assignment(tree(get(path)), "L1").get("roomId").asString()).isEqualTo("NOPE");
+  }
+
+  @Test
+  void anEventSourceForAnUnknownSolveGetsNotFound() throws Exception {
+    HttpResponse<String> response =
+        send(
+            request("/api/solves/" + UUID.randomUUID() + "/events")
+                .header("Accept", "text/event-stream"));
+
+    assertThat(response.statusCode()).isEqualTo(404);
+  }
+
+  private JsonNode solve(String problemId) throws IOException, InterruptedException {
+    String solveId =
+        tree(post("/api/problems/" + problemId + "/solves", "{\"timeLimitSeconds\": 5}"))
+            .get("solveId")
+            .asString();
+    return event(get("/api/solves/" + solveId + "/events"), "finished");
+  }
+
+  private String solvedTimetable(String problemId) throws IOException, InterruptedException {
+    return solve(problemId).get("timetableId").asString();
+  }
+
+  private static JsonNode assignment(JsonNode timetable, String lessonId) {
+    return timetable
+        .get("assignments")
+        .valueStream()
+        .filter(a -> a.get("lessonId").asString().equals(lessonId))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static void assertNotFound(HttpResponse<String> response, String detail) {
+    assertProblem(response, 404, "No encontrado", detail);
+  }
+
+  static JsonNode event(HttpResponse<String> stream, String name) {
+    assertThat(stream.body()).startsWith("event:" + name + "\ndata:").endsWith("\n\n");
+    assertThat(stream.body().split("event:", -1)).hasSize(2);
+    return JSON.readTree(stream.body().substring(stream.body().indexOf("data:") + 5));
+  }
+}

@@ -1,11 +1,16 @@
 [versions]
+spring-boot = "4.2.1"
 junit = "6.1.3"
 assertj = "3.27.7"
 errorprone = "2.53.0"
 ortools = "9.15.6755"
 
 [libraries]
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
 ortools-java = { module = "com.google.ortools:ortools-java", version.ref = "ortools" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
