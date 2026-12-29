@@ -9,6 +9,7 @@ it('routes by the hash', async () => {
     'GET /api/problems': { body: [{ id: 'p1', name: 'IES Ejemplo', createdAt: '2026-12-29T10:00:00Z' }] },
     'GET /api/problems/p1': { body: { id: 'p1', name: 'IES Ejemplo', document } },
     'GET /api/problems/p1/timetables': { body: [] },
+    'GET /api/problems/p1/checks': { body: { findings: [] } },
   });
   window.location.hash = '';
   render(<App />);

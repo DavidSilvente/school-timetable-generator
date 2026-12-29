@@ -94,16 +94,73 @@ export interface Timetable {
   report: Report;
 }
 
+export type Check =
+  | 'TEACHER_OVERLOAD'
+  | 'CLASS_GROUP_OVERLOAD'
+  | 'TEACHER_DOUBLES'
+  | 'CLASS_GROUP_DOUBLES'
+  | 'ROOM_TYPE_MISSING'
+  | 'ROOM_CAPACITY_MISSING'
+  | 'ROOM_TYPE_OVERLOAD'
+  | 'SESSION_WITHOUT_START'
+  | 'BLOCK_WITHOUT_COMMON_START'
+  | 'PIN_UNAVAILABLE'
+  | 'PIN_DOES_NOT_FIT'
+  | 'PIN_ROOM_INVALID'
+  | 'PIN_CLASH';
+
+/** A failed pre-validation check; which fields are filled depends on `check`. */
+export interface Finding {
+  check: Check;
+  teacherIds: string[];
+  studentSetIds: string[];
+  roomIds: string[];
+  lessonIds: string[];
+  blockIds: string[];
+  sessions: SessionRef[];
+  roomType: string | null;
+  required: number | null;
+  available: number | null;
+  slot: SlotRef | null;
+}
+
+export interface ConflictGroup {
+  kind:
+    | 'TEACHER_AVAILABILITY'
+    | 'LESSON_LOAD'
+    | 'ROOM_REQUIREMENT'
+    | 'PIN'
+    | 'BLOCK'
+    | 'TEACHER_CLASHES'
+    | 'CLASS_GROUP_CLASHES'
+    | 'ROOM_CLASHES';
+  entityId: string;
+  sessionIndex: number | null;
+}
+
+export interface Conflict {
+  minimal: boolean;
+  groups: ConflictGroup[];
+}
+
 export type SolveEvent =
-  | { type: 'finished'; status: SolveStatus; timetableId: string | null }
+  | { type: 'finished'; status: SolveStatus; timetableId: string | null; conflict: Conflict | null }
   | { type: 'failed'; detail: string };
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    /** The failed checks of a rejected solve or regeneration. */
+    readonly findings?: Finding[],
+  ) {
+    super(message);
+  }
+}
 
 async function send(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, init);
   if (!response.ok) {
-    throw new ApiError(await errorMessage(response));
+    throw await apiError(response);
   }
   return response;
 }
@@ -112,15 +169,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await (await send(path, init)).json()) as T;
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function apiError(response: Response): Promise<ApiError> {
   try {
-    const problem = (await response.json()) as { title?: string; detail?: string };
+    const problem = (await response.json()) as { title?: string; detail?: string; findings?: Finding[] };
     const message = problem.detail ?? problem.title;
-    if (message) return message;
+    if (message) return new ApiError(message, problem.findings);
   } catch {
     // Not a Problem Details body, such as a proxy error page.
   }
-  return `Error inesperado del servidor (HTTP ${response.status}).`;
+  return new ApiError(`Error inesperado del servidor (HTTP ${response.status}).`);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -145,6 +202,9 @@ export const importProblem = (file: File) =>
 
 export const startSolve = (problemId: string, timeLimitSeconds: number) =>
   request<{ solveId: string }>(`/api/problems/${id(problemId)}/solves`, json('POST', { timeLimitSeconds }));
+
+export const getChecks = (problemId: string) =>
+  request<{ findings: Finding[] }>(`/api/problems/${id(problemId)}/checks`);
 
 export const listTimetables = (problemId: string) =>
   request<TimetableSummary[]>(`/api/problems/${id(problemId)}/timetables`);
@@ -181,7 +241,11 @@ export function watchSolve(
     onEvent(event);
   };
   source.addEventListener('finished', (message: MessageEvent<string>) => {
-    const data = JSON.parse(message.data) as { status: SolveStatus; timetableId: string | null };
+    const data = JSON.parse(message.data) as {
+      status: SolveStatus;
+      timetableId: string | null;
+      conflict: Conflict | null;
+    };
     end({ type: 'finished', ...data });
   });
   source.addEventListener('failed', (message: MessageEvent<string>) => {

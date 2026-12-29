@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { ProblemDocument, Timetable } from '../api';
 import { FakeEventSource } from '../fake-event-source';
 import { fakeFetch } from '../fake-fetch';
-import { document, timetable } from '../fixtures';
+import { document, infeasible, timetable, unsolvable } from '../fixtures';
 import { TimetablePage } from './TimetablePage';
 
 const dataTransfer = { setData: () => undefined };
@@ -251,4 +251,31 @@ it('shows no origin on a timetable that was not regenerated', async () => {
   render(<TimetablePage timetableId="tt1" />);
   await screen.findByRole('heading', { name: 'Horario' });
   expect(screen.queryByText(/Regenerado a partir de/)).toBeNull();
+});
+
+it('lists the conflicting constraints when the regeneration is infeasible', async () => {
+  await regenerate();
+  act(() => {
+    FakeEventSource.last.emit('finished', infeasible(false));
+  });
+  const alert = screen.getByRole('alert');
+  expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'La disponibilidad de Ana',
+    'Las 2 sesiones de Matemáticas (1º ESO A)',
+  ]);
+  expect(within(alert).getByText('(puede no ser el conjunto mínimo)')).toBeDefined();
+});
+
+it('shows the failed checks when the regeneration is rejected', async () => {
+  fakeFetch({
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': problem(),
+    'POST /api/timetables/tt1/regenerations': unsolvable,
+  });
+  render(<TimetablePage timetableId="tt1" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Regenerar' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'No se puede generar el horario:Ana tiene 32 horas de clase y solo 30 franjas disponibles.',
+  );
+  expect(screen.queryByText('Regenerando…')).toBeNull();
 });

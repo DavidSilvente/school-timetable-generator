@@ -1,5 +1,6 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
-import { watchSolve } from '../api';
+import { ApiError, watchSolve, type Conflict, type Finding, type ProblemDocument } from '../api';
+import { describeConflictGroup, describeFinding } from '../conflicts';
 import { errorText } from '../useLoad';
 
 const noTimetable = {
@@ -7,29 +8,56 @@ const noTimetable = {
   UNKNOWN: 'No se ha encontrado un horario en el tiempo límite. Pruebe con más segundos.',
 };
 
+type Outcome = { message: string } | { findings: Finding[] } | { conflict: Conflict };
+
+function OutcomeAlert({ outcome, document }: { outcome: Outcome; document: ProblemDocument }) {
+  if ('message' in outcome) return <p role="alert">{outcome.message}</p>;
+  const [title, lines] =
+    'findings' in outcome
+      ? ['No se puede generar el horario:', outcome.findings.map((f) => describeFinding(document, f))]
+      : [
+          `${noTimetable.INFEASIBLE} Estas restricciones no se pueden cumplir a la vez:`,
+          outcome.conflict.groups.map((g) => describeConflictGroup(document, g)),
+        ];
+  return (
+    <div role="alert">
+      <p>{title}</p>
+      <ul>
+        {lines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>
+      {'conflict' in outcome && !outcome.conflict.minimal && <p>(puede no ser el conjunto mínimo)</p>}
+    </div>
+  );
+}
+
 interface Props {
+  document: ProblemDocument;
   submitLabel: string;
   busyLabel: string;
   start: (timeLimitSeconds: number) => Promise<{ solveId: string }>;
 }
 
 /** Starts a solve with a time limit and opens the timetable it produces. */
-export function SolveForm({ submitLabel, busyLabel, start }: Props) {
+export function SolveForm({ document, submitLabel, busyLabel, start }: Props) {
   const [timeLimit, setTimeLimit] = useState('10');
   const [solving, setSolving] = useState(false);
   const [solveId, setSolveId] = useState<string>();
-  const [message, setMessage] = useState<string>();
+  const [outcome, setOutcome] = useState<Outcome>();
 
   useEffect(() => {
     if (!solveId) return;
     return watchSolve(solveId, (event) => {
       setSolving(false);
       if (event.type === 'failed') {
-        setMessage(event.detail);
+        setOutcome({ message: event.detail });
       } else if (event.timetableId) {
         window.location.hash = `#/timetables/${event.timetableId}`;
+      } else if (event.status === 'INFEASIBLE' && event.conflict) {
+        setOutcome({ conflict: event.conflict });
       } else {
-        setMessage(noTimetable[event.status === 'INFEASIBLE' ? 'INFEASIBLE' : 'UNKNOWN']);
+        setOutcome({ message: noTimetable[event.status === 'INFEASIBLE' ? 'INFEASIBLE' : 'UNKNOWN'] });
       }
     });
   }, [solveId]);
@@ -37,12 +65,13 @@ export function SolveForm({ submitLabel, busyLabel, start }: Props) {
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
     setSolving(true);
-    setMessage(undefined);
+    setOutcome(undefined);
     try {
       setSolveId((await start(Number(timeLimit))).solveId);
     } catch (error) {
       setSolving(false);
-      setMessage(errorText(error));
+      const findings = error instanceof ApiError ? error.findings : undefined;
+      setOutcome(findings ? { findings } : { message: errorText(error) });
     }
   }
 
@@ -67,7 +96,7 @@ export function SolveForm({ submitLabel, busyLabel, start }: Props) {
         </button>
       </form>
       {solving && <p role="status">{busyLabel}</p>}
-      {message && <p role="alert">{message}</p>}
+      {outcome && <OutcomeAlert outcome={outcome} document={document} />}
     </>
   );
 }

@@ -27,6 +27,7 @@ class TimetableApiTest extends ApiTest {
         .startsWith("text/event-stream");
     JsonNode finished = event(stream, "finished");
     assertThat(finished.get("status").asString()).isIn("OPTIMAL", "FEASIBLE");
+    assertThat(finished.get("conflict").isNull()).isTrue();
     assertThat(event(get(events), "finished")).isEqualTo(finished);
 
     String id = finished.get("timetableId").asString();
@@ -82,18 +83,121 @@ class TimetableApiTest extends ApiTest {
     assertThat(list.get(0).get("createdAt").asString()).endsWith("Z");
   }
 
-  @Test
-  void anInfeasibleProblemFinishesWithoutATimetable() throws Exception {
-    String infeasible =
-        PROBLEM.replace("\"sessionLengths\": [1]}", "\"sessionLengths\": [1, 1, 1, 1, 1]}");
-    assertThat(infeasible).isNotEqualTo(PROBLEM);
-    String problemId = tree(post("/api/problems", infeasible)).get("id").asString();
+  /**
+   * Each Teacher has one period of load for one available Slot, and 1A two for two Slots, so every
+   * check passes; but both Teachers can only come to the same Slot, where 1A takes one class.
+   */
+  private static final String BOTH_TEACHERS_ONLY_FIRST_SLOT =
+      """
+      {
+        "name": "IES Imposible",
+        "grid": {"days": ["Lunes"],
+                 "periods": [{"label": "1ª", "breakAfter": false}, {"label": "2ª", "breakAfter": false}]},
+        "teachers": [{"id": "T1", "name": "Ana", "unavailable": [{"day": 0, "period": 1}]},
+                     {"id": "T2", "name": "Luis", "unavailable": [{"day": 0, "period": 1}]}],
+        "studentSets": [{"id": "1A", "name": "1º ESO A", "size": 25}],
+        "rooms": [],
+        "subjects": [{"id": "MAT", "name": "Matemáticas"}],
+        "lessons": [
+          {"id": "L1", "subjectId": "MAT", "teacherIds": ["T1"], "studentSetIds": ["1A"],
+           "sessionLengths": [1]},
+          {"id": "L2", "subjectId": "MAT", "teacherIds": ["T2"], "studentSetIds": ["1A"],
+           "sessionLengths": [1]}
+        ]
+      }
+      """;
 
-    JsonNode finished = solve(problemId);
+  @Test
+  void anInfeasibleProblemThatPassesTheChecksFinishesWithAMinimalConflict() throws Exception {
+    String problemId = importProblem(BOTH_TEACHERS_ONLY_FIRST_SLOT);
+    assertThat(tree(get("/api/problems/" + problemId + "/checks")).get("findings").size()).isZero();
+
+    HttpResponse<String> accepted = post("/api/problems/" + problemId + "/solves", "{}");
+    String events = "/api/solves/" + tree(accepted).get("solveId").asString() + "/events";
+    JsonNode finished = event(get(events), "finished");
 
     assertThat(finished.get("status").asString()).isEqualTo("INFEASIBLE");
     assertThat(finished.get("timetableId").isNull()).isTrue();
+    assertThat(finished.at("/conflict/minimal").asBoolean()).isTrue();
+    // Minimal: without either availability that Teacher takes the second Slot; without a load
+    // one class is not placed; without the Class group's clashes both share the first Slot.
+    assertThat(finished.at("/conflict/groups").valueStream().toList())
+        .containsExactlyInAnyOrder(
+            group("TEACHER_AVAILABILITY", "T1"),
+            group("TEACHER_AVAILABILITY", "T2"),
+            group("LESSON_LOAD", "L1"),
+            group("LESSON_LOAD", "L2"),
+            group("CLASS_GROUP_CLASHES", "1A"));
+    assertThat(event(get(events), "finished")).isEqualTo(finished);
     assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isZero();
+  }
+
+  @Test
+  void anInfeasibleRegenerationFinishesWithAConflictNamingThePin() throws Exception {
+    String problemId =
+        importProblem(
+            BOTH_TEACHERS_ONLY_FIRST_SLOT.replace(
+                "\"name\": \"Ana\", \"unavailable\": [{\"day\": 0, \"period\": 1}]",
+                "\"name\": \"Ana\""));
+    String source = solvedTimetable(problemId);
+    // Ana's class takes the only Slot Luis has.
+    put("/api/problems/" + problemId + "/pins/L1/0", "{\"day\": 0, \"period\": 0}");
+
+    HttpResponse<String> accepted = post("/api/timetables/" + source + "/regenerations", "{}");
+    String solveId = tree(accepted).get("solveId").asString();
+    JsonNode finished = event(get("/api/solves/" + solveId + "/events"), "finished");
+
+    assertThat(finished.get("status").asString()).isEqualTo("INFEASIBLE");
+    assertThat(finished.get("timetableId").isNull()).isTrue();
+    assertThat(finished.at("/conflict/groups").valueStream().toList())
+        .contains(
+            JSON.readTree("{\"kind\": \"PIN\", \"entityId\": \"L1\", \"sessionIndex\": 0}"),
+            group("TEACHER_AVAILABILITY", "T2"),
+            group("CLASS_GROUP_CLASHES", "1A"));
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isEqualTo(1);
+  }
+
+  @Test
+  void aSolveWithFailingChecksIsRefusedAndStoresNothing() throws Exception {
+    String problemId = importProblem(OVERLOADED_TEACHER);
+    String path = "/api/problems/" + problemId + "/solves";
+
+    assertUnsolvable(post(path, "{}"), OVERLOAD_FINDINGS);
+    // The request is validated before the Problem is checked.
+    assertProblem(
+        post(path, "{\"timeLimitSeconds\": 0}"), 400, "Documento no válido", "entre 1 y 120");
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isZero();
+  }
+
+  @Test
+  void aRegenerationWithClashingPinsIsRefusedAndStoresNothing() throws Exception {
+    String problemId = importProblem();
+    String source = solvedTimetable(problemId);
+    put("/api/problems/" + problemId + "/pins/L1/0", "{\"day\": 0, \"period\": 0}");
+    put("/api/problems/" + problemId + "/pins/L2/0", "{\"day\": 0, \"period\": 0}");
+
+    assertUnsolvable(
+        post("/api/timetables/" + source + "/regenerations", "{}"),
+        """
+        [{"check": "PIN_CLASH", "teacherIds": ["T1"], "studentSetIds": [], "roomIds": [],
+          "lessonIds": ["L1", "L2"], "blockIds": [],
+          "sessions": [{"lessonId": "L1", "index": 0}, {"lessonId": "L2", "index": 0}],
+          "roomType": null, "required": null, "available": null,
+          "slot": {"day": 0, "period": 0}}]
+        """);
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isEqualTo(1);
+  }
+
+  private static JsonNode group(String kind, String entityId) {
+    return JSON.readTree(
+        "{\"kind\": \"%s\", \"entityId\": \"%s\", \"sessionIndex\": null}"
+            .formatted(kind, entityId));
+  }
+
+  private static void assertUnsolvable(HttpResponse<String> response, String findings) {
+    assertProblem(
+        response, 422, "El problema no se puede resolver", "Hay comprobaciones que fallan.");
+    assertThat(tree(response).get("findings")).isEqualTo(JSON.readTree(findings));
   }
 
   @Test

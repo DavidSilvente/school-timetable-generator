@@ -43,6 +43,17 @@ abstract class ApiTest {
       }
       """;
 
+  /** Ana teaches six periods and is available in five. */
+  static final String OVERLOADED_TEACHER =
+      PROBLEM.replace("\"sessionLengths\": [1]}", "\"sessionLengths\": [1, 1, 1, 1, 1]}");
+
+  static final String OVERLOAD_FINDINGS =
+      """
+      [{"check": "TEACHER_OVERLOAD", "teacherIds": ["T1"], "studentSetIds": [], "roomIds": [],
+        "lessonIds": [], "blockIds": [], "sessions": [], "roomType": null, "required": 6,
+        "available": 5, "slot": null}]
+      """;
+
   private final HttpClient client = HttpClient.newHttpClient();
 
   @LocalServerPort private int port;

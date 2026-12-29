@@ -1,5 +1,7 @@
 package com.schooltimetable.web;
 
+import com.schooltimetable.engine.validation.Finding;
+import com.schooltimetable.engine.validation.PreValidator;
 import com.schooltimetable.web.ProblemStore.ProblemSummary;
 import com.schooltimetable.web.ProblemStore.StoredProblem;
 import java.net.URI;
@@ -33,6 +35,8 @@ class ProblemController {
 
   record Pins(List<ProblemDocument.PinDoc> pins) {}
 
+  record Checks(List<Finding> findings) {}
+
   private final ProblemStore store;
   private final Problems problems;
   private final JsonBodies json;
@@ -63,6 +67,11 @@ class ProblemController {
   ProblemView get(@PathVariable UUID id) {
     StoredProblem problem = problems.require(id);
     return new ProblemView(problem.id(), problem.name(), mapper.readTree(problem.document()));
+  }
+
+  @GetMapping("/{id}/checks")
+  Checks checks(@PathVariable UUID id) {
+    return new Checks(PreValidator.check(problems.model(id)));
   }
 
   @PutMapping(value = "/{id}/pins/{lessonId}/{index}", consumes = MediaType.APPLICATION_JSON_VALUE)
