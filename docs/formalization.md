@@ -147,6 +147,12 @@ there is no hard score level (ADR-0001).
   ([spike report](spike-report.md#encodings-of-h1h3-formalization-5)).
 - **Warm start.** The Reference timetable seeds `addHint` on $x$ and $z$;
   without one, the greedy baseline's timetable does.
+- **Minimal changes first** (regeneration, PRD FR-5). With a Reference, the
+  solver can minimize lexicographically: phase 1 minimizes the number of
+  changed Sessions $\sum_s m_s$ (defined as S4, also when $w_4 = 0$); phase 2
+  adds $\sum_s m_s \le$ the phase-1 value and minimizes the objective of §4.
+  Both phases share the time limit. The reported objective is the §4 value, so
+  it still equals the Verifier's Soft score.
 - **Diagnosis mode** (PRD FR-4). Hard constraints are grouped by cause, and
   each group is enforced only if its assumption literal holds:
 

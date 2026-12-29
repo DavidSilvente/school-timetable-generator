@@ -33,6 +33,13 @@ class JpaProblemStore implements ProblemStore {
   }
 
   @Override
+  public void updateDocument(UUID id, String document) {
+    ProblemEntity problem = repository.findById(id).orElseThrow();
+    problem.setDocument(document);
+    repository.save(problem);
+  }
+
+  @Override
   public List<ProblemSummary> list() {
     return repository.findAllByOrderByCreatedAtDesc().stream()
         .map(p -> new ProblemSummary(p.getId(), p.getName(), p.getCreatedAt()))

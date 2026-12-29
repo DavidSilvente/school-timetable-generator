@@ -220,6 +220,141 @@ class TimetableApiTest extends ApiTest {
     assertThat(response.statusCode()).isEqualTo(404);
   }
 
+  /** Moving one Session is cheaper than a Gap, so only minimal changes first keeps the Gap. */
+  private static final String GAPS_COST_MORE_THAN_A_CHANGE =
+      PROBLEM.replace(
+          "  ]\n}",
+          "  ],\n  \"weights\": {\"gaps\": 5, \"spread\": 1, \"undesiredSlots\": 1,"
+              + " \"changes\": 2}\n}");
+
+  @Test
+  void withAnUnchangedProblemRegenerationChangesNoSession() throws Exception {
+    String problemId = importProblem(GAPS_COST_MORE_THAN_A_CHANGE);
+    String source = timetableWithATeacherGap(problemId);
+    JsonNode before = tree(get("/api/timetables/" + source));
+    assertThat(before.get("basedOn").isNull()).isTrue();
+    assertThat(before.at("/report/softScore/byConstraint/GAPS").asInt()).isEqualTo(5);
+
+    String id = regenerate(source);
+
+    JsonNode after = tree(get("/api/timetables/" + id));
+    assertThat(id).isNotEqualTo(source);
+    assertThat(after.get("problemId").asString()).isEqualTo(problemId);
+    assertThat(after.get("basedOn").asString()).isEqualTo(source);
+    assertThat(after.get("assignments")).isEqualTo(before.get("assignments"));
+    assertThat(after.at("/report/feasible").asBoolean()).isTrue();
+    assertThat(after.at("/report/softScore/byConstraint/CHANGES").asInt()).isZero();
+    assertThat(tree(get("/api/timetables/" + source))).isEqualTo(before);
+
+    JsonNode list = tree(get("/api/problems/" + problemId + "/timetables"));
+    assertThat(list.get(0).get("basedOn").asString()).isEqualTo(source);
+    assertThat(list.get(1).has("basedOn")).isTrue();
+    assertThat(list.get(1).get("basedOn").isNull()).isTrue();
+
+    HttpResponse<String> moved =
+        put("/api/timetables/" + id + "/assignments/L2/0", "{\"day\": 1, \"period\": 1}");
+    assertThat(tree(moved).get("basedOn").asString()).isEqualTo(source);
+    assertThat(tree(moved).at("/report/softScore/byConstraint/CHANGES").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void pinnedSessionsNeverMove() throws Exception {
+    String problemId = importProblem(GAPS_COST_MORE_THAN_A_CHANGE);
+    String source = timetableWithATeacherGap(problemId);
+    // L2 is pinned where L1 is, with the same Teacher: exactly both of them have to change.
+    put(
+        "/api/problems/" + problemId + "/pins/L2/0",
+        "{\"day\": 1, \"period\": 0, \"roomId\": null}");
+
+    JsonNode after = tree(get("/api/timetables/" + regenerate(source)));
+
+    JsonNode pinned = assignment(after, "L2");
+    assertThat(pinned.get("day").asInt()).isEqualTo(1);
+    assertThat(pinned.get("period").asInt()).isZero();
+    JsonNode other = assignment(after, "L1");
+    assertThat(other.get("day").asInt() == 1 && other.get("period").asInt() == 0).isFalse();
+    assertThat(after.at("/report/feasible").asBoolean()).isTrue();
+    assertThat(after.at("/report/softScore/byConstraint/CHANGES").asInt()).isEqualTo(2 * 2);
+  }
+
+  @Test
+  void onlyThePinnedSessionMovesWhenItsNewSlotIsFree() throws Exception {
+    String problemId = importProblem(GAPS_COST_MORE_THAN_A_CHANGE);
+    String source = timetableWithATeacherGap(problemId);
+    JsonNode l1 = assignment(tree(get("/api/timetables/" + source)), "L1");
+    put("/api/problems/" + problemId + "/pins/L2/0", "{\"day\": 0, \"period\": 1}");
+
+    JsonNode after = tree(get("/api/timetables/" + regenerate(source)));
+
+    assertThat(assignment(after, "L1")).isEqualTo(l1);
+    assertThat(assignment(after, "L2").get("day").asInt()).isZero();
+    assertThat(assignment(after, "L2").get("period").asInt()).isEqualTo(1);
+    assertThat(after.at("/report/softScore/byConstraint/CHANGES").asInt()).isEqualTo(2);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{\"timeLimitSeconds\": 0} | entre 1 y 120",
+        "{\"timeLimitSeconds\": 121} | entre 1 y 120",
+        "{\"limit\": 3} | limit",
+        "{ | línea 1",
+      })
+  void invalidRegenerationRequestIsRejected(String body, String detail) throws Exception {
+    String problemId = importProblem();
+    String source = solvedTimetable(problemId);
+
+    assertProblem(
+        post("/api/timetables/" + source + "/regenerations", body),
+        400,
+        "Documento no válido",
+        detail);
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isEqualTo(1);
+  }
+
+  @Test
+  void theRegenerationBodyIsOptional() throws Exception {
+    String source = solvedTimetable(importProblem());
+
+    HttpResponse<String> response =
+        send(
+            request("/api/timetables/" + source + "/regenerations")
+                .POST(java.net.http.HttpRequest.BodyPublishers.noBody()));
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(202);
+  }
+
+  @Test
+  void regeneratingAnUnknownTimetableIsNotFound() throws Exception {
+    assertNotFound(
+        post("/api/timetables/" + UUID.randomUUID() + "/regenerations", "{}"), "horario");
+  }
+
+  private String importProblem(String document) throws IOException, InterruptedException {
+    return tree(post("/api/problems", document)).get("id").asString();
+  }
+
+  /** A solved Timetable moved to a worse one: the Teacher waits a Period between the two. */
+  private String timetableWithATeacherGap(String problemId)
+      throws IOException, InterruptedException {
+    String id = solvedTimetable(problemId);
+    String path = "/api/timetables/" + id + "/assignments/";
+    put(path + "L1/0", "{\"day\": 1, \"period\": 0, \"roomId\": \"LAB1\"}");
+    put(path + "L2/0", "{\"day\": 1, \"period\": 2}");
+    return id;
+  }
+
+  private String regenerate(String timetableId) throws IOException, InterruptedException {
+    HttpResponse<String> accepted =
+        post("/api/timetables/" + timetableId + "/regenerations", "{\"timeLimitSeconds\": 5}");
+    assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(202);
+    String solveId = tree(accepted).get("solveId").asString();
+    return event(get("/api/solves/" + solveId + "/events"), "finished")
+        .get("timetableId")
+        .asString();
+  }
+
   private JsonNode solve(String problemId) throws IOException, InterruptedException {
     String solveId =
         tree(post("/api/problems/" + problemId + "/solves", "{\"timeLimitSeconds\": 5}"))

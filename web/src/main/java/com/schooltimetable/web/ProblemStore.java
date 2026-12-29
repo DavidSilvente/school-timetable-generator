@@ -17,6 +17,9 @@ public interface ProblemStore {
 
   Optional<StoredProblem> find(UUID id);
 
+  /** Replaces the document of an existing Problem. */
+  void updateDocument(UUID id, String document);
+
   /** Newest first. */
   List<ProblemSummary> list();
 }

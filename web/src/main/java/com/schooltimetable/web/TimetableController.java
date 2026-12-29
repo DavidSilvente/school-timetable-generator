@@ -4,6 +4,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.verifier.HardConstraint;
 import com.schooltimetable.engine.verifier.SoftConstraint;
@@ -17,12 +18,15 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -36,7 +40,8 @@ class TimetableController {
       UUID problemId,
       SolveStatus solverStatus,
       List<AssignmentDoc> assignments,
-      Report report) {}
+      Report report,
+      UUID basedOn) {}
 
   record Report(boolean feasible, List<Violation> violations, Score softScore) {}
 
@@ -47,11 +52,14 @@ class TimetableController {
 
   private final TimetableStore store;
   private final Problems problems;
+  private final SolveService solves;
   private final JsonBodies json;
 
-  TimetableController(TimetableStore store, Problems problems, JsonBodies json) {
+  TimetableController(
+      TimetableStore store, Problems problems, SolveService solves, JsonBodies json) {
     this.store = store;
     this.problems = problems;
+    this.solves = solves;
     this.json = json;
   }
 
@@ -64,7 +72,20 @@ class TimetableController {
   @GetMapping("/timetables/{id}")
   TimetableView get(@PathVariable UUID id) {
     StoredTimetable timetable = require(id);
-    return view(timetable, problems.model(timetable.problemId()), assignments(timetable));
+    return view(timetable, problemOf(timetable), assignments(timetable));
+  }
+
+  /** Solves the current Problem again, changing as few Sessions of this Timetable as possible. */
+  @PostMapping(
+      value = "/timetables/{id}/regenerations",
+      consumes = MediaType.APPLICATION_JSON_VALUE)
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  SolveController.Accepted regenerate(
+      @PathVariable UUID id, @RequestBody(required = false) byte[] body) {
+    StoredTimetable source = require(id);
+    Problem problem = problems.model(source.problemId(), reference(source));
+    var options = new SolveOptions(SolveController.timeLimit(json, body), true);
+    return new SolveController.Accepted(solves.start(source.problemId(), id, problem, options));
   }
 
   @PutMapping(
@@ -76,7 +97,7 @@ class TimetableController {
       @PathVariable int index,
       @RequestBody(required = false) byte[] body) {
     StoredTimetable timetable = require(id);
-    Problem problem = problems.model(timetable.problemId());
+    Problem problem = problemOf(timetable);
     SessionId session = new SessionId(lessonId, index);
     if (problem.session(session).isEmpty()) {
       throw ApiErrors.badRequest("No existe la sesión " + session + ".");
@@ -100,6 +121,18 @@ class TimetableController {
 
   private StoredTimetable require(UUID id) {
     return store.find(id).orElseThrow(() -> ApiErrors.notFound("No existe el horario " + id + "."));
+  }
+
+  /** The Problem a Timetable is verified against: a regenerated one has its source as Reference. */
+  private Problem problemOf(StoredTimetable timetable) {
+    UUID basedOn = timetable.basedOn();
+    return basedOn == null
+        ? problems.model(timetable.problemId())
+        : problems.model(timetable.problemId(), reference(require(basedOn)));
+  }
+
+  private Timetable reference(StoredTimetable timetable) {
+    return new Timetable(assignments(timetable).stream().map(AssignmentDoc::toAssignment).toList());
   }
 
   private List<AssignmentDoc> assignments(StoredTimetable timetable) {
@@ -127,6 +160,7 @@ class TimetableController {
                     new Violation(
                         v.constraint(), v.sessions(), v.resourceIds(), v.slot().orElse(null)))
                 .toList(),
-            new Score(report.softScore().total(), byConstraint)));
+            new Score(report.softScore().total(), byConstraint)),
+        timetable.basedOn());
   }
 }

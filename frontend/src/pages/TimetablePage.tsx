@@ -1,8 +1,20 @@
 import { useCallback, useState } from 'react';
-import { getProblem, getTimetable, moveSession, type SlotRef, type SoftConstraint } from '../api';
+import {
+  getProblem,
+  getTimetable,
+  moveSession,
+  pinSession,
+  startRegeneration,
+  unpinSession,
+  type ProblemDocument,
+  type SlotRef,
+  type SoftConstraint,
+  type Timetable,
+} from '../api';
 import { describeViolation, softLabels } from '../conflicts';
 import { entities, placeSessions, sessionKey, type Card, type View } from '../timetable';
 import { errorText, useLoad } from '../useLoad';
+import { SolveForm } from './SolveForm';
 import { TimetableGrid } from './TimetableGrid';
 
 const viewLabels: Record<View, string> = { group: 'Grupo', teacher: 'Profesor', room: 'Aula' };
@@ -12,11 +24,24 @@ async function load(timetableId: string) {
   return { timetable, problem: await getProblem(timetable.problemId) };
 }
 
+function Origin({ timetable, document }: { timetable: Timetable; document: ProblemDocument }) {
+  if (!timetable.basedOn) return null;
+  const weight = document.weights?.changes ?? 1;
+  // A zero weight hides how many Sessions changed.
+  const changed = weight === 0 ? undefined : timetable.report.softScore.byConstraint.CHANGES / weight;
+  return (
+    <p>
+      Regenerado a partir de <a href={`#/timetables/${timetable.basedOn}`}>horario anterior</a>
+      {changed !== undefined && ` · ${changed} ${changed === 1 ? 'sesión cambiada' : 'sesiones cambiadas'}`}
+    </p>
+  );
+}
+
 export function TimetablePage({ timetableId }: { timetableId: string }) {
   const { data, error: loadError, setData } = useLoad(useCallback(() => load(timetableId), [timetableId]));
   const [view, setView] = useState<View>('group');
   const [selected, setSelected] = useState<string>();
-  const [moveError, setMoveError] = useState<string>();
+  const [actionError, setActionError] = useState<string>();
 
   if (!data) return loadError ? <p role="alert">{loadError}</p> : <p role="status">Cargando…</p>;
 
@@ -27,14 +52,31 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
   const { cards, lanes } = placeSessions(document, timetable.assignments, view, entityId);
   const { violations, softScore } = timetable.report;
   const conflicts = new Set(violations.flatMap((v) => v.sessions.map(sessionKey)));
+  const pinned = new Set((document.pins ?? []).map(sessionKey));
 
   async function move(card: Card, target: SlotRef) {
-    setMoveError(undefined);
+    setActionError(undefined);
     try {
       const updated = await moveSession(timetableId, card, { ...target, roomId: card.roomId });
       setData({ problem, timetable: updated });
     } catch (error) {
-      setMoveError(errorText(error));
+      setActionError(errorText(error));
+    }
+  }
+
+  async function togglePin(card: Card) {
+    setActionError(undefined);
+    try {
+      if (pinned.has(sessionKey(card))) {
+        await unpinSession(problem.id, card.lessonId, card.index);
+      } else {
+        const { day, period, roomId } = card;
+        await pinSession(problem.id, card.lessonId, card.index, { day, period, roomId });
+      }
+      // The report depends on the Problem's Pins too.
+      setData(await load(timetableId));
+    } catch (error) {
+      setActionError(errorText(error));
     }
   }
 
@@ -44,6 +86,12 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         <a href={`#/problems/${problem.id}`}>← {problem.name}</a>
       </p>
       <h1>Horario</h1>
+      <Origin timetable={timetable} document={document} />
+      <SolveForm
+        submitLabel="Regenerar"
+        busyLabel="Regenerando…"
+        start={(timeLimitSeconds) => startRegeneration(timetableId, timeLimitSeconds)}
+      />
       <div className="selectors">
         <label>
           Vista
@@ -77,14 +125,16 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
           </select>
         </label>
       </div>
-      {moveError && <p role="alert">{moveError}</p>}
+      {actionError && <p role="alert">{actionError}</p>}
       <TimetableGrid
         grid={document.grid}
         cards={cards}
         lanes={lanes}
         conflicts={conflicts}
+        pinned={pinned}
         showStudentSets={view !== 'group'}
         onMove={(card, target) => void move(card, target)}
+        onTogglePin={(card) => void togglePin(card)}
       />
       <div className="panels">
         <section aria-labelledby="conflicts-title">

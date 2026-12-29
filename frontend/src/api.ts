@@ -46,6 +46,7 @@ export interface TimetableSummary {
   id: string;
   solverStatus: SolveStatus;
   createdAt: string;
+  basedOn: string | null;
 }
 
 export interface SessionRef {
@@ -88,6 +89,7 @@ export interface Timetable {
   id: string;
   problemId: string;
   solverStatus: SolveStatus;
+  basedOn: string | null;
   assignments: Assignment[];
   report: Report;
 }
@@ -98,12 +100,16 @@ export type SolveEvent =
 
 export class ApiError extends Error {}
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, init);
   if (!response.ok) {
     throw new ApiError(await errorMessage(response));
   }
-  return (await response.json()) as T;
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await (await send(path, init)).json()) as T;
 }
 
 async function errorMessage(response: Response): Promise<string> {
@@ -150,6 +156,19 @@ export const moveSession = (timetableId: string, session: SessionRef, target: Om
     `/api/timetables/${id(timetableId)}/assignments/${id(session.lessonId)}/${session.index}`,
     json('PUT', target),
   );
+
+const pinPath = (problemId: string, session: SessionRef) =>
+  `/api/problems/${id(problemId)}/pins/${id(session.lessonId)}/${session.index}`;
+
+export const pinSession = (problemId: string, lessonId: string, index: number, target: Omit<Assignment, keyof SessionRef>) =>
+  request<{ pins: NonNullable<ProblemDocument['pins']> }>(pinPath(problemId, { lessonId, index }), json('PUT', target));
+
+export const unpinSession = async (problemId: string, lessonId: string, index: number) => {
+  await send(pinPath(problemId, { lessonId, index }), { method: 'DELETE' });
+};
+
+export const startRegeneration = (timetableId: string, timeLimitSeconds: number) =>
+  request<{ solveId: string }>(`/api/timetables/${id(timetableId)}/regenerations`, json('POST', { timeLimitSeconds }));
 
 /** Calls `onEvent` once with the final event of a solve; returns the function that unsubscribes. */
 export function watchSolve(

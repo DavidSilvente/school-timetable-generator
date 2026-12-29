@@ -29,17 +29,26 @@ public class TimetableEntity {
   @JdbcTypeCode(SqlTypes.JSON)
   private String assignments;
 
+  @Column(name = "based_on")
+  private UUID basedOn;
+
   @Column(name = "created_at")
   private Instant createdAt;
 
   protected TimetableEntity() {}
 
   public TimetableEntity(
-      UUID id, UUID problemId, SolveStatus solverStatus, String assignments, Instant createdAt) {
+      UUID id,
+      UUID problemId,
+      SolveStatus solverStatus,
+      String assignments,
+      UUID basedOn,
+      Instant createdAt) {
     this.id = id;
     this.problemId = problemId;
     this.solverStatus = solverStatus;
     this.assignments = assignments;
+    this.basedOn = basedOn;
     this.createdAt = createdAt;
   }
 
@@ -61,6 +70,10 @@ public class TimetableEntity {
 
   public void setAssignments(String assignments) {
     this.assignments = assignments;
+  }
+
+  public UUID getBasedOn() {
+    return basedOn;
   }
 
   public Instant getCreatedAt() {
