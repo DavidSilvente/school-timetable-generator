@@ -4,12 +4,10 @@ import com.google.ortools.sat.BoolVar;
 import com.google.ortools.sat.CpModel;
 import com.google.ortools.sat.CpSolver;
 import com.google.ortools.sat.IntVar;
-import com.google.ortools.sat.IntervalVar;
 import com.google.ortools.sat.LinearArgument;
 import com.google.ortools.sat.LinearExpr;
 import com.google.ortools.sat.LinearExprBuilder;
 import com.google.ortools.sat.Literal;
-import com.google.ortools.util.Domain;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Lesson;
 import com.schooltimetable.engine.model.Pin;
@@ -24,7 +22,6 @@ import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,7 +41,11 @@ final class TimetableModel {
   private final LinearExprBuilder objective = LinearExpr.newBuilder();
   private final BoolVar never;
 
-  TimetableModel(Problem problem, CpSatSolver.Encoding encoding) {
+  /**
+   * @param warmStart the solution hint when the Problem has no Reference timetable (the Reference
+   *     is always the hint when present)
+   */
+  TimetableModel(Problem problem, Optional<Timetable> warmStart) {
     this.problem = problem;
     this.grid = problem.timeGrid();
     this.never = model.newBoolVar("never");
@@ -52,16 +53,14 @@ final class TimetableModel {
     this.variables = new SessionVariables(problem, model);
     this.vars = variables.all();
     problem.sessions().forEach(this::addSession);
-    switch (encoding) {
-      case AT_MOST_ONE -> addClashesByOccupancy();
-      case NO_OVERLAP -> addClashesByIntervals();
-    }
+    addClashesByOccupancy();
     // H9
     problem.blocks().forEach(variables::addEqualStarts);
     addGaps();
     addSpread();
     addUndesiredSlots();
     addReference();
+    problem.reference().or(() -> warmStart).ifPresent(this::addHints);
     model.minimize(objective);
   }
 
@@ -151,61 +150,6 @@ final class TimetableModel {
           .values()
           .forEach(literals -> model.addAtMostOne(literals.toArray(Literal[]::new)));
     }
-  }
-
-  private void addClashesByIntervals() {
-    Map<SessionId, IntVar> startOnAxis = new HashMap<>();
-    Map<SessionId, IntervalVar> intervals = new HashMap<>();
-    Map<String, List<IntervalVar>> byRoom = new LinkedHashMap<>();
-    for (Vars v : vars.values()) {
-      // Without a feasible start the model is already infeasible, and an empty domain is invalid.
-      if (v.starts().isEmpty()) {
-        continue;
-      }
-      SessionId id = v.session().id();
-      long[] positions = v.starts().keySet().stream().mapToLong(this::position).toArray();
-      IntVar start = model.newIntVarFromDomain(Domain.fromValues(positions), "start " + id);
-      LinearExprBuilder selected = LinearExpr.newBuilder();
-      v.starts().forEach((slot, x) -> selected.addTerm(x, position(slot)));
-      model.addEquality(start, selected);
-      startOnAxis.put(id, start);
-      intervals.put(
-          id, model.newFixedSizeIntervalVar(start, v.session().length(), "interval " + id));
-    }
-    for (List<Vars> resource : peopleResources()) {
-      addNoOverlap(
-          resource.stream()
-              .map(v -> intervals.get(v.session().id()))
-              .filter(interval -> interval != null)
-              .toList());
-    }
-    for (Vars v : vars.values()) {
-      IntVar start = startOnAxis.get(v.session().id());
-      if (start == null) {
-        continue;
-      }
-      v.rooms()
-          .forEach((roomId, z) ->
-              byRoom
-                  .computeIfAbsent(roomId, r -> new ArrayList<>())
-                  .add(
-                      model.newOptionalFixedSizeIntervalVar(
-                          start,
-                          v.session().length(),
-                          z,
-                          "interval " + v.session().id() + " " + roomId)));
-    }
-    byRoom.values().forEach(this::addNoOverlap);
-  }
-
-  private void addNoOverlap(List<IntervalVar> intervals) {
-    if (intervals.size() > 1) {
-      model.addNoOverlap(intervals.toArray(IntervalVar[]::new));
-    }
-  }
-
-  private long position(Slot slot) {
-    return (long) slot.day() * grid.periodCount() + slot.period();
   }
 
   // S1–S4. Auxiliary variables are defined by equivalence, not bounded from one side, so that the
@@ -317,25 +261,39 @@ final class TimetableModel {
     }
   }
 
-  /** The Reference timetable as solution hint and as the S4 term. */
+  /** The S4 term: changes against the Reference timetable. */
   private void addReference() {
-    Map<SessionId, Assignment> previous = new LinkedHashMap<>();
-    problem
-        .reference()
-        .ifPresent(reference ->
-            reference.assignments().forEach(a -> previous.putIfAbsent(a.session(), a)));
-    previous.forEach((id, before) -> {
-      Vars v = vars.get(id);
-      if (v != null) {
-        v.starts().forEach((slot, x) -> model.addHint(x, slot.equals(before.start()) ? 1 : 0));
-        before
-            .roomId()
-            .filter(v.rooms()::containsKey)
-            .ifPresent(room ->
-                v.rooms().forEach((other, z) -> model.addHint(z, other.equals(room) ? 1 : 0)));
-        addChange(v, before);
-      }
-    });
+    firstAssignments(problem.reference())
+        .forEach((id, before) -> {
+          Vars v = vars.get(id);
+          if (v != null) {
+            addChange(v, before);
+          }
+        });
+  }
+
+  /** Seeds the search with {@code timetable} (formalization §5, warm start). */
+  private void addHints(Timetable timetable) {
+    firstAssignments(Optional.of(timetable))
+        .forEach((id, before) -> {
+          Vars v = vars.get(id);
+          if (v == null) {
+            return;
+          }
+          v.starts().forEach((slot, x) -> model.addHint(x, slot.equals(before.start()) ? 1 : 0));
+          before
+              .roomId()
+              .filter(v.rooms()::containsKey)
+              .ifPresent(room ->
+                  v.rooms().forEach((other, z) -> model.addHint(z, other.equals(room) ? 1 : 0)));
+        });
+  }
+
+  /** The first Assignment of each Session, as the Verifier reads a Timetable (S5.1). */
+  private static Map<SessionId, Assignment> firstAssignments(Optional<Timetable> timetable) {
+    Map<SessionId, Assignment> first = new LinkedHashMap<>();
+    timetable.ifPresent(t -> t.assignments().forEach(a -> first.putIfAbsent(a.session(), a)));
+    return first;
   }
 
   private void addChange(Vars v, Assignment before) {

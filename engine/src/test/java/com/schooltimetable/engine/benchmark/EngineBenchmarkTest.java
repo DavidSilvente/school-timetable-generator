@@ -46,10 +46,8 @@ class EngineBenchmarkTest {
         Problem problem = SyntheticInstances.generate(size, seed).problem();
         instances.add(describe(size, seed, problem));
         run(size, seed, problem, "greedy", new GreedySolver(), limits[limits.length - 1]);
-        for (CpSatSolver.Encoding encoding : CpSatSolver.Encoding.values()) {
-          for (int limit : limits) {
-            run(size, seed, problem, encoding.name(), new CpSatSolver(encoding), limit);
-          }
+        for (int limit : limits) {
+          run(size, seed, problem, "cp-sat", new CpSatSolver(), limit);
         }
       }
     }

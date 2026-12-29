@@ -41,6 +41,13 @@ class SolveResultTest {
   }
 
   @Test
+  void theElapsedTimeCannotBeNegative() {
+    assertThatThrownBy(() -> SolveResult.without(SolveStatus.UNKNOWN, Duration.ofMillis(-1)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(SolveResult.without(SolveStatus.UNKNOWN, Duration.ZERO).elapsed()).isZero();
+  }
+
+  @Test
   void theTimeLimitMustBePositive() {
     assertThatThrownBy(() -> new SolveOptions(Duration.ZERO))
         .isInstanceOf(IllegalArgumentException.class);

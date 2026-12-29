@@ -141,10 +141,12 @@ there is no hard score level (ADR-0001).
 ## 5. CP-SAT mapping
 
 - **Optimization mode.** Variables only for pruned domains (H5–H8, H10);
-  `ExactlyOne` for H4; `AtMostOne`/linear for H1–H3. H1–H3 may instead use
-  interval variables and `NoOverlap` (one per Teacher, cohort and Room) on a
-  linear time axis $d \cdot n + p$; the engine spike measures both.
-- **Warm start.** The Reference timetable seeds `addHint` on $x$ and $z$.
+  `ExactlyOne` for H4; `AtMostOne` for H1–H3. Interval variables with
+  `NoOverlap` on a linear time axis $d \cdot n + p$ were measured in the
+  engine spike and dropped: slower to a first solution and worse scores
+  ([spike report](spike-report.md#encodings-of-h1h3-formalization-5)).
+- **Warm start.** The Reference timetable seeds `addHint` on $x$ and $z$;
+  without one, the greedy baseline's timetable does.
 - **Diagnosis mode** (PRD FR-4). Hard constraints are grouped by cause, and
   each group is enforced only if its assumption literal holds:
 

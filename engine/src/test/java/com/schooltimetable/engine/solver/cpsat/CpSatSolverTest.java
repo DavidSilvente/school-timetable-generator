@@ -5,6 +5,8 @@ import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.schooltimetable.engine.ProblemBuilder;
+import com.schooltimetable.engine.instances.SyntheticInstances;
+import com.schooltimetable.engine.instances.SyntheticInstances.Size;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Period;
 import com.schooltimetable.engine.model.Problem;
@@ -15,7 +17,7 @@ import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
-import com.schooltimetable.engine.solver.cpsat.CpSatSolver.Encoding;
+import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
@@ -24,8 +26,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.Test;
 
 class CpSatSolverTest {
 
@@ -33,18 +34,15 @@ class CpSatSolverTest {
 
   // H1
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h1ATeacherTeachesOneSessionAtATime(Encoding encoding) {
-    solved(encoding, twoGroupsOneTeacher(grid(1, 2)).build());
-    infeasible(encoding, twoGroupsOneTeacher(grid(1, 1)).build());
+  @Test
+  void h1ATeacherTeachesOneSessionAtATime() {
+    solved(twoGroupsOneTeacher(grid(1, 2)).build());
+    infeasible(twoGroupsOneTeacher(grid(1, 1)).build());
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h1DoublePeriodsMayNotOverlapPartially(Encoding encoding) {
+  @Test
+  void h1DoublePeriodsMayNotOverlapPartially() {
     infeasible(
-        encoding,
         problem()
             .grid(grid(1, 3))
             .teacher("T")
@@ -57,9 +55,8 @@ class CpSatSolverTest {
 
   // H2
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h2AClassGroupAttendsOneSessionAtATime(Encoding encoding) {
+  @Test
+  void h2AClassGroupAttendsOneSessionAtATime() {
     ProblemBuilder builder =
         problem()
             .grid(grid(1, 1))
@@ -68,26 +65,22 @@ class CpSatSolverTest {
             .classGroup("G", 30)
             .lesson("L1", "T", "G", 1)
             .lesson("L2", "U", "G", 1);
-    infeasible(encoding, builder.build());
+    infeasible(builder.build());
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h2SubgroupsOfOneDivisionMayShareASlot(Encoding encoding) {
-    solved(encoding, twoSubgroups("language", "language"));
+  @Test
+  void h2SubgroupsOfOneDivisionMayShareASlot() {
+    solved(twoSubgroups("language", "language"));
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h2SubgroupsOfDifferentDivisionsMayNotShareASlot(Encoding encoding) {
-    infeasible(encoding, twoSubgroups("language", "lab"));
+  @Test
+  void h2SubgroupsOfDifferentDivisionsMayNotShareASlot() {
+    infeasible(twoSubgroups("language", "lab"));
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h2ASubgroupClashesWithItsClassGroup(Encoding encoding) {
+  @Test
+  void h2ASubgroupClashesWithItsClassGroup() {
     infeasible(
-        encoding,
         problem()
             .grid(grid(1, 1))
             .teacher("T")
@@ -101,13 +94,12 @@ class CpSatSolverTest {
 
   // H3
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h3ARoomHoldsOneSessionAtATime(Encoding encoding) {
-    infeasible(encoding, twoLabLessons().room("R1", 30, "lab").build());
+  @Test
+  void h3ARoomHoldsOneSessionAtATime() {
+    infeasible(twoLabLessons().room("R1", 30, "lab").build());
 
     SolveResult result =
-        solved(encoding, twoLabLessons().room("R1", 30, "lab").room("R2", 30, "lab").build());
+        solved(twoLabLessons().room("R1", 30, "lab").room("R2", 30, "lab").build());
 
     assertThat(assignments(result))
         .extracting(a -> a.roomId().orElseThrow())
@@ -116,12 +108,10 @@ class CpSatSolverTest {
 
   // H4
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h4EverySessionIsAssignedExactlyOnce(Encoding encoding) {
+  @Test
+  void h4EverySessionIsAssignedExactlyOnce() {
     SolveResult result =
         solved(
-            encoding,
             problem()
                 .teacher("T")
                 .classGroup("G", 20)
@@ -137,24 +127,21 @@ class CpSatSolverTest {
 
   // H5
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h5ASessionAvoidsUnavailableSlotsInEveryPeriod(Encoding encoding) {
+  @Test
+  void h5ASessionAvoidsUnavailableSlotsInEveryPeriod() {
     Teacher teacher = new Teacher("T", "T", Set.of(new Slot(0, 0)), Set.of());
     ProblemBuilder builder =
         problem().grid(grid(1, 3)).teacher(teacher).classGroup("G", 20).lesson("L", "T", "G", 2);
 
-    SolveResult result = solved(encoding, builder.build());
+    SolveResult result = solved(builder.build());
 
     assertThat(assignments(result)).containsExactly(at("L", 0, 0, 1));
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h5NoAvailableStartIsInfeasible(Encoding encoding) {
+  @Test
+  void h5NoAvailableStartIsInfeasible() {
     Teacher teacher = new Teacher("T", "T", Set.of(new Slot(0, 0)), Set.of());
     infeasible(
-        encoding,
         problem()
             .grid(grid(1, 1))
             .teacher(teacher)
@@ -165,24 +152,21 @@ class CpSatSolverTest {
 
   // H6
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h6TheRoomFitsAllStudentsOfTheSession(Encoding encoding) {
+  @Test
+  void h6TheRoomFitsAllStudentsOfTheSession() {
     SolveResult result =
-        solved(encoding, jointLabLesson().room("small", 39, "lab").room("big", 40, "lab").build());
+        solved(jointLabLesson().room("small", 39, "lab").room("big", 40, "lab").build());
 
     assertThat(assignments(result)).extracting(Assignment::roomId).containsExactly(room("big"));
-    infeasible(encoding, jointLabLesson().room("small", 39, "lab").build());
+    infeasible(jointLabLesson().room("small", 39, "lab").build());
   }
 
   // H7
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h7TheRoomHasTheRequiredType(Encoding encoding) {
+  @Test
+  void h7TheRoomHasTheRequiredType() {
     SolveResult result =
         solved(
-            encoding,
             jointLabLesson()
                 .room("gym", 50, "gym")
                 .room("lab", 50, "lab")
@@ -192,17 +176,15 @@ class CpSatSolverTest {
     assertThat(assignments(result))
         .extracting(Assignment::roomId)
         .containsExactly(room("lab"), Optional.empty());
-    infeasible(encoding, jointLabLesson().room("gym", 50, "gym").build());
+    infeasible(jointLabLesson().room("gym", 50, "gym").build());
   }
 
   // H8
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h8APinFixesStartAndRoom(Encoding encoding) {
+  @Test
+  void h8APinFixesStartAndRoom() {
     SolveResult result =
         solved(
-            encoding,
             jointLabLesson()
                 .room("R1", 50, "lab")
                 .room("R2", 50, "lab")
@@ -212,18 +194,14 @@ class CpSatSolverTest {
     assertThat(assignments(result)).containsExactly(at("L", 0, 3, 4, "R2"));
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h8TwoPinsOfOneTeacherOnOneSlotAreInfeasible(Encoding encoding) {
-    infeasible(
-        encoding, twoGroupsOneTeacher(grid(1, 2)).pin("L1", 0, 0, 1).pin("L2", 0, 0, 1).build());
+  @Test
+  void h8TwoPinsOfOneTeacherOnOneSlotAreInfeasible() {
+    infeasible(twoGroupsOneTeacher(grid(1, 2)).pin("L1", 0, 0, 1).pin("L2", 0, 0, 1).build());
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h8AnImpossiblePinIsInfeasible(Encoding encoding) {
+  @Test
+  void h8AnImpossiblePinIsInfeasible() {
     infeasible(
-        encoding,
         problem()
             .grid(grid(1, 2))
             .teacher("T")
@@ -232,7 +210,6 @@ class CpSatSolverTest {
             .pin("L", 0, 0, 1)
             .build());
     infeasible(
-        encoding,
         jointLabLesson()
             .room("lab", 50, "lab")
             .room("gym", 50, "gym")
@@ -242,12 +219,11 @@ class CpSatSolverTest {
 
   // H9
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h9ABlockUsesTheSameStartsForEverySessionLength(Encoding encoding) {
+  @Test
+  void h9ABlockUsesTheSameStartsForEverySessionLength() {
     Teacher late = new Teacher("U", "U", slots(0, 0, 1, 2), Set.of());
 
-    SolveResult result = solved(encoding, block(grid(2, 4), Teacher.of("T"), late).build());
+    SolveResult result = solved(block(grid(2, 4), Teacher.of("T"), late).build());
 
     List<Assignment> assignments = assignments(result);
     assertThat(assignments.subList(0, 2))
@@ -256,13 +232,11 @@ class CpSatSolverTest {
             assignments.subList(2, 4).stream().map(Assignment::start).toList());
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h9ABlockWhoseTeachersShareNoStartIsInfeasible(Encoding encoding) {
+  @Test
+  void h9ABlockWhoseTeachersShareNoStartIsInfeasible() {
     Teacher early = new Teacher("T", "T", slots(0, 1), Set.of());
     Teacher late = new Teacher("U", "U", slots(0, 0), Set.of());
     infeasible(
-        encoding,
         problem()
             .grid(grid(1, 2))
             .teacher(early)
@@ -278,34 +252,27 @@ class CpSatSolverTest {
 
   // H10
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void h10ADoublePeriodDoesNotCrossABreakOrTheDayEnd(Encoding encoding) {
-    SolveResult result = solved(encoding, oneDouble(grid(1, 3, 1)));
+  @Test
+  void h10ADoublePeriodDoesNotCrossABreakOrTheDayEnd() {
+    SolveResult result = solved(oneDouble(grid(1, 3, 1)));
 
     assertThat(assignments(result)).containsExactly(at("L", 0, 0, 1));
-    infeasible(encoding, oneDouble(grid(2, 2, 1)));
+    infeasible(oneDouble(grid(2, 2, 1)));
   }
 
   // S1
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s1TeacherGapsAreAvoided(Encoding encoding) {
+  @Test
+  void s1TeacherGapsAreAvoided() {
     SolveResult result =
-        optimal(
-            encoding,
-            twoGroupsOneTeacher(grid(1, 3)).pin("L1", 0, 0, 0).weights(5, 0, 0, 0).build(),
-            0);
+        optimal(twoGroupsOneTeacher(grid(1, 3)).pin("L1", 0, 0, 0).weights(5, 0, 0, 0).build(), 0);
 
     assertThat(assignments(result)).contains(at("L2", 0, 0, 1));
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s1UnavoidableTeacherGapsAreCounted(Encoding encoding) {
+  @Test
+  void s1UnavoidableTeacherGapsAreCounted() {
     optimal(
-        encoding,
         twoGroupsOneTeacher(grid(1, 4))
             .pin("L1", 0, 0, 0)
             .pin("L2", 0, 0, 3)
@@ -314,9 +281,8 @@ class CpSatSolverTest {
         10);
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s1ClassGroupGapsCountSubgroupSessionsOnce(Encoding encoding) {
+  @Test
+  void s1ClassGroupGapsCountSubgroupSessionsOnce() {
     ProblemBuilder builder =
         problem()
             .grid(grid(1, 3))
@@ -333,30 +299,28 @@ class CpSatSolverTest {
             .pin("DE", 0, 0, 0)
             .weights(3, 0, 0, 0);
 
-    SolveResult result = optimal(encoding, builder.build(), 0);
+    SolveResult result = optimal(builder.build(), 0);
 
     assertThat(assignments(result)).contains(at("MA", 0, 0, 1));
-    optimal(encoding, builder.pin("MA", 0, 0, 2).build(), 3);
+    optimal(builder.pin("MA", 0, 0, 2).build(), 3);
   }
 
   // S2
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s2SessionsOfALessonSpreadOverDays(Encoding encoding) {
-    SolveResult result = optimal(encoding, spread(grid(2, 3)), 0);
+  @Test
+  void s2SessionsOfALessonSpreadOverDays() {
+    SolveResult result = optimal(spread(grid(2, 3)), 0);
 
     assertThat(assignments(result))
         .extracting(a -> a.start().day())
         .containsExactlyInAnyOrder(0, 1);
-    optimal(encoding, spread(grid(1, 3)), 7);
+    optimal(spread(grid(1, 3)), 7);
   }
 
   // S3
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s3UndesiredSlotsAreAvoidedOrCounted(Encoding encoding) {
+  @Test
+  void s3UndesiredSlotsAreAvoidedOrCounted() {
     Teacher teacher = new Teacher("T", "T", Set.of(), slots(0, 0, 1));
     ProblemBuilder builder =
         problem()
@@ -366,20 +330,18 @@ class CpSatSolverTest {
             .lesson("L", "T", "G", 2)
             .weights(0, 0, 4, 0);
 
-    SolveResult result = optimal(encoding, builder.build(), 0);
+    SolveResult result = optimal(builder.build(), 0);
 
     assertThat(assignments(result)).containsExactly(at("L", 0, 0, 2));
-    optimal(encoding, builder.pin("L", 0, 0, 0).build(), 8);
+    optimal(builder.pin("L", 0, 0, 0).build(), 8);
   }
 
   // S4
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s4TheReferenceStartAndRoomAreKept(Encoding encoding) {
+  @Test
+  void s4TheReferenceStartAndRoomAreKept() {
     SolveResult result =
         optimal(
-            encoding,
             jointLabLesson()
                 .room("R1", 50, "lab")
                 .room("R2", 50, "lab")
@@ -391,9 +353,8 @@ class CpSatSolverTest {
     assertThat(assignments(result)).containsExactly(at("L", 0, 2, 3, "R2"));
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s4AChangedRoomOrStartCostsOnce(Encoding encoding) {
+  @Test
+  void s4AChangedRoomOrStartCostsOnce() {
     ProblemBuilder builder =
         jointLabLesson()
             .room("R1", 50, "lab")
@@ -401,16 +362,14 @@ class CpSatSolverTest {
             .reference(at("L", 0, 2, 3, "R2"))
             .weights(0, 0, 0, 6);
 
-    optimal(encoding, builder.pin("L", 0, 0, 0, "R1").build(), 6);
+    optimal(builder.pin("L", 0, 0, 0, "R1").build(), 6);
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s4AnImpossibleReferenceStartOrRoomCostsOne(Encoding encoding) {
-    optimal(encoding, referencedLesson(at("L", 0, 9, 9)), 6);
-    optimal(encoding, referencedLesson(at("L", 0, 0, 0, "gone")), 0);
+  @Test
+  void s4AnImpossibleReferenceStartOrRoomCostsOne() {
+    optimal(referencedLesson(at("L", 0, 9, 9)), 6);
+    optimal(referencedLesson(at("L", 0, 0, 0, "gone")), 0);
     optimal(
-        encoding,
         jointLabLesson()
             .room("R1", 50, "lab")
             .reference(at("L", 0, 0, 0, "gone"))
@@ -419,12 +378,10 @@ class CpSatSolverTest {
         6);
   }
 
-  @ParameterizedTest
-  @EnumSource(Encoding.class)
-  void s4SessionsAbsentFromTheReferenceCostNothing(Encoding encoding) {
+  @Test
+  void s4SessionsAbsentFromTheReferenceCostNothing() {
     SolveResult result =
         optimal(
-            encoding,
             twoGroupsOneTeacher(grid(1, 2))
                 .reference(at("L1", 0, 0, 1))
                 .weights(0, 0, 0, 6)
@@ -532,14 +489,46 @@ class CpSatSolverTest {
     return Optional.of(id);
   }
 
+  // Warm start (docs/spike-report.md, criterion 2)
+
+  @Test
+  void withoutAReferenceItStartsFromTheGreedyTimetableAndIsNeverWorse() {
+    Problem problem = SyntheticInstances.generate(Size.MEDIUM, 1).problem();
+    SolveOptions shortLimit = new SolveOptions(Duration.ofSeconds(2));
+    long greedy = new GreedySolver().solve(problem, shortLimit).objective().orElseThrow();
+
+    SolveResult result = new CpSatSolver().solve(problem, shortLimit);
+
+    assertThat(result.status()).isIn(SolveStatus.OPTIMAL, SolveStatus.FEASIBLE);
+    VerificationReport report = TimetableVerifier.verify(problem, result.timetable().orElseThrow());
+    assertThat(report.violations()).isEmpty();
+    assertThat(result.objective()).hasValue(report.softScore().total());
+    assertThat(result.objective().orElseThrow()).isLessThanOrEqualTo(greedy);
+  }
+
+  @Test
+  void withALimitTooShortForCpSatItReturnsTheGreedyTimetable() {
+    Problem problem = SyntheticInstances.generate(Size.REFERENCE, 1).problem();
+    SolveOptions oneSecond = new SolveOptions(Duration.ofSeconds(1));
+    long greedy = new GreedySolver().solve(problem, oneSecond).objective().orElseThrow();
+
+    SolveResult result = new CpSatSolver().solve(problem, oneSecond);
+
+    assertThat(result.status()).isIn(SolveStatus.OPTIMAL, SolveStatus.FEASIBLE);
+    VerificationReport report = TimetableVerifier.verify(problem, result.timetable().orElseThrow());
+    assertThat(report.violations()).isEmpty();
+    assertThat(result.objective()).hasValue(report.softScore().total());
+    assertThat(result.objective().orElseThrow()).isLessThanOrEqualTo(greedy);
+  }
+
   // assertions
 
   private static List<Assignment> assignments(SolveResult result) {
     return result.timetable().orElseThrow().assignments();
   }
 
-  private static SolveResult solved(Encoding encoding, Problem problem) {
-    SolveResult result = new CpSatSolver(encoding).solve(problem, OPTIONS);
+  private static SolveResult solved(Problem problem) {
+    SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
     assertThat(result.status()).isIn(SolveStatus.OPTIMAL, SolveStatus.FEASIBLE);
     VerificationReport report = TimetableVerifier.verify(problem, result.timetable().orElseThrow());
     assertThat(report.violations()).isEmpty();
@@ -547,15 +536,15 @@ class CpSatSolverTest {
     return result;
   }
 
-  private static SolveResult optimal(Encoding encoding, Problem problem, long score) {
-    SolveResult result = solved(encoding, problem);
+  private static SolveResult optimal(Problem problem, long score) {
+    SolveResult result = solved(problem);
     assertThat(result.status()).isEqualTo(SolveStatus.OPTIMAL);
     assertThat(result.objective()).hasValue(score);
     return result;
   }
 
-  private static void infeasible(Encoding encoding, Problem problem) {
-    SolveResult result = new CpSatSolver(encoding).solve(problem, OPTIONS);
+  private static void infeasible(Problem problem) {
+    SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
     assertThat(result.status()).isEqualTo(SolveStatus.INFEASIBLE);
   }
 }

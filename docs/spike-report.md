@@ -5,13 +5,15 @@ roadmap step 4. Run on 2026-12-29.
 
 ## Verdict
 
-CP-SAT is confirmed, with a caveat on criterion 2: CP-SAT beats the greedy
-baseline at the reference limit (60 s), not at short limits.
+CP-SAT is confirmed. In the spike, CP-SAT beat the greedy baseline only at
+the reference limit (60 s). A follow-up seeds CP-SAT with the greedy timetable
+and keeps the better of the two; CP-SAT is now never worse than greedy and
+strictly better from 5 s on every instance ([follow-up](#follow-up-greedy-warm-start)).
 
 | # | Criterion (ADR-0001) | Verdict | Evidence |
 |---|---|---|---|
 | 1 | Feasible solution for the reference instance within 60 s | Confirmed | `AT_MOST_ONE`: feasible by 5 s on all 3 seeds, optimal in 11–26 s on all 3 |
-| 2 | Improves the soft score over a greedy baseline under the same time limit | Confirmed at 60 s, not at short limits | Reference at 60 s: 0 / 2 / 0 vs greedy 85 / 157 / 114. Worse than greedy at 5 s on the reference instance (430–442 vs 85–157) and at 10 s on one medium seed (115 vs 88); `NO_OVERLAP` is worse than greedy on all medium seeds at 10 s |
+| 2 | Improves the soft score over a greedy baseline under the same time limit | Confirmed after the follow-up | Spike: worse than greedy at short limits (reference at 5 s: 430–442 vs 85–157). With the greedy warm start: never worse at any limit, strictly better from 5 s on all 9 instances; reference at 60 s 0 / 2 / 0 vs 85 / 157 / 114 |
 | 3 | Conflict core for deliberately infeasible instances | Confirmed | 7 of 7 tested contradictions return a minimal core in 0.3–3.7 s (`CpSatDiagnoserTest`); an overload of Double periods still ends `UNKNOWN` |
 | 4 | Every returned solution passes the independent verifier | Confirmed | 69 runs, every returned timetable feasible and `objective == SoftScore.total()` |
 
@@ -21,7 +23,8 @@ baseline at the reference limit (60 s), not at short limits.
   CP-SAT with its default worker count. Load average 3.4 before the run and
   29.6 after. No other build ran, so the load is the benchmark itself
   (CP-SAT runs one search worker per core); timings are of a fully loaded
-  machine.
+  machine. The numbers in this section and below are of the spike; the
+  follow-up section has its own rerun.
 - Command: `./gradlew :engine:benchmark` (about 9 min; not part of `check`).
   Raw tables are written to `engine/build/benchmark/results.md`.
 - Instances: `SyntheticInstances` (test fixtures), three sizes × seeds 1–3,
@@ -47,9 +50,7 @@ Greedy finishes in under 0.1 s with a good score. CP-SAT's first solutions are
 much worse (medium at 1 s: 801–877) and need several seconds to pass it. On
 medium seed 1, 10 s is not enough (115 vs 88).
 
-Follow-up (not implemented, owner's decision): use the greedy timetable as
-the `addHint` of CP-SAT when there is no reference. It costs under 0.1 s and
-would make CP-SAT start from the baseline instead of below it.
+The follow-up below fixes this with a greedy warm start.
 
 ## Encodings of H1–H3 (formalization §5)
 
@@ -60,8 +61,8 @@ would make CP-SAT start from the baseline instead of below it.
 - Final score: 0 / 2 / 0 vs 53 / 62 / 44 at 60 s; only `AT_MOST_ONE` proves
   optimality.
 
-Recommendation: `AT_MOST_ONE` as the only encoding. `NO_OVERLAP` can be
-removed with this evidence (diagnosis mode already uses linear occupancy).
+Decision: `AT_MOST_ONE` is the only encoding; `NO_OVERLAP` was removed in
+the follow-up.
 
 ## Criterion 3: conflict cores
 
@@ -115,7 +116,32 @@ The reference instance has 225 Lessons (an XHSTT "event" is a Lesson) and
 - S4 (changes against a reference) is not exercised by the benchmark; it is
   covered by `CpSatSolverTest`.
 
-## Raw results
+## Follow-up: greedy warm start
+
+Without a Reference timetable, `CpSatSolver` now runs the greedy baseline
+first (under 0.1 s, charged to the time limit), passes its timetable to
+CP-SAT as `addHint`, and returns the greedy timetable when CP-SAT has none or
+a worse one. The hint alone was not enough: in a first rerun CP-SAT still
+returned `UNKNOWN` at 1 s on the reference instance and 701 vs 116 at 1 s on
+medium seed 2. An `INFEASIBLE` proof is never replaced.
+
+Rerun with `AT_MOST_ONE` only (`./gradlew :engine:benchmark`, 2 min 31 s,
+load average 7.9 before and 16.3 after), soft score per limit, seeds 1 / 2 / 3:
+
+| Size | Greedy | CP-SAT 1 s | 5 s | 10 s / 15 s | 60 s |
+|---|---|---|---|---|---|
+| Small | 93 / 82 / 128 | 73 / 30 / 95 | 24 / 7 / 22 | 0 / 2 / 16 (10 s) | — |
+| Medium | 88 / 116 / 106 | 88 / 116 / 106 | 0 / 33 / 31 | 0 / 16 / 0 (10 s) | — |
+| Reference | 85 / 157 / 114 | 85 / 157 / 114 | 22 / 102 / 26 | 0 / 2 / 0 (15 s) | 0 / 2 / 0 |
+
+- Never worse than greedy at any limit; at 1 s on medium and reference the
+  result is the greedy timetable itself.
+- The reference instance now has a timetable at 1 s (it was `UNKNOWN`) and
+  is solved to optimality within 15 s on all three seeds.
+- Every returned timetable passed the Verifier with `objective ==
+  SoftScore.total()` (criterion 4).
+
+## Raw results (spike)
 
 ### Instances
 
