@@ -8,10 +8,10 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import org.springframework.web.multipart.MultipartFile;
 
 /** A Problem as one CSV file per entity, with errors naming the file and line. */
@@ -45,14 +45,18 @@ final class CsvImport {
     }
   }
 
-  private record CsvRecord(int line, List<String> cells) {}
+  /** A line; only the first cells of a very wide one are kept, but all are counted. */
+  private record CsvRecord(int line, List<String> cells, int count, boolean blank) {}
 
-  private record Row(String file, int line, Map<String, String> cells) {
+  /** More than any table has columns, so a header that fits has all its cells. */
+  private static final int KEPT_CELLS = 16;
+
+  private record Row(String file, int line, List<String> header, List<String> cells) {
 
     /** The cell, or null when it is empty or its column is absent. */
     String get(String column) {
-      String value = cells.getOrDefault(column, "");
-      return value.isEmpty() ? null : value;
+      int index = header.indexOf(column);
+      return index < 0 || cells.get(index).isEmpty() ? null : cells.get(index);
     }
 
     List<String> list(String column) {
@@ -73,10 +77,12 @@ final class CsvImport {
     }
   }
 
-  private final Map<Table, List<Row>> tables = new EnumMap<>(Table.class);
+  private record Location(String file, int line) {}
+
+  private final Map<Table, MultipartFile> files = new EnumMap<>(Table.class);
 
   /** The row that defines each entity, keyed as the engine names it, such as "Lesson L1". */
-  private final Map<String, Row> defined = new HashMap<>();
+  private final Map<String, Location> defined = new HashMap<>();
 
   private final List<String> days = new ArrayList<>();
   private final List<ProblemDocument.PeriodDoc> periods = new ArrayList<>();
@@ -85,33 +91,28 @@ final class CsvImport {
 
   static ProblemDocument read(String name, List<MultipartFile> files) {
     CsvImport csv = new CsvImport();
-    csv.readTables(files);
+    csv.accept(files);
     ProblemDocument document = csv.document(name);
     csv.validate(document);
     return document;
   }
 
-  private void readTables(List<MultipartFile> files) {
-    Map<Table, MultipartFile> byTable = new EnumMap<>(Table.class);
-    for (MultipartFile file : files) {
+  private void accept(List<MultipartFile> uploads) {
+    for (MultipartFile file : uploads) {
       String filename = file.getOriginalFilename();
       Table table =
           Arrays.stream(Table.values())
               .filter(t -> t.file.equalsIgnoreCase(filename))
               .findFirst()
               .orElseThrow(() -> error(filename, "nombre de archivo desconocido."));
-      if (byTable.put(table, file) != null) {
+      if (files.put(table, file) != null) {
         throw error(table.file, "el archivo está repetido.");
       }
     }
     for (Table table : Table.values()) {
-      if (table.mandatory && !byTable.containsKey(table)) {
+      if (table.mandatory && !files.containsKey(table)) {
         throw error(table.file, "falta este archivo obligatorio.");
       }
-    }
-    for (Table table : Table.values()) {
-      MultipartFile file = byTable.get(table);
-      tables.put(table, file == null ? List.of() : rows(table, text(table, file)));
     }
   }
 
@@ -125,9 +126,38 @@ final class CsvImport {
     }
   }
 
-  private static List<Row> rows(Table table, String text) {
-    List<CsvRecord> records = records(table.file, text);
-    List<String> header = records.isEmpty() ? List.of() : records.get(0).cells();
+  /**
+   * Checks and maps one row at a time, so an invalid file fails at its first error without the rest
+   * of it being held in memory.
+   */
+  private <T> List<T> rows(Table table, Function<Row, T> map) {
+    List<T> result = new ArrayList<>();
+    MultipartFile file = files.get(table);
+    if (file == null) {
+      return result;
+    }
+    Records records = new Records(table.file, text(table, file));
+    List<String> header = header(table, records.next());
+    for (CsvRecord record = records.next(); record != null; record = records.next()) {
+      if (record.count() != header.size()) {
+        throw error(
+            table.file,
+            record.line(),
+            "hay %d columnas y la cabecera tiene %d.".formatted(record.count(), header.size()));
+      }
+      Row row = new Row(table.file, record.line(), header, record.cells());
+      for (String column : table.required) {
+        if (row.get(column) == null) {
+          throw row.fail("falta el valor de la columna «%s».".formatted(column));
+        }
+      }
+      result.add(map.apply(row));
+    }
+    return result;
+  }
+
+  private static List<String> header(Table table, CsvRecord first) {
+    List<String> header = first == null ? List.of() : first.cells();
     for (int i = 0; i < header.size(); i++) {
       String column = header.get(i);
       if (!table.columns.contains(column) || column.isEmpty()) {
@@ -142,91 +172,94 @@ final class CsvImport {
         throw error(table.file, 1, "falta la columna «%s».".formatted(column));
       }
     }
-
-    List<Row> rows = new ArrayList<>();
-    for (CsvRecord record : records.subList(Math.min(1, records.size()), records.size())) {
-      List<String> cells = record.cells();
-      if (cells.size() != header.size()) {
-        throw error(
-            table.file,
-            record.line(),
-            "hay %d columnas y la cabecera tiene %d.".formatted(cells.size(), header.size()));
-      }
-      Map<String, String> byColumn = new LinkedHashMap<>();
-      for (int i = 0; i < header.size(); i++) {
-        byColumn.put(header.get(i), cells.get(i));
-      }
-      Row row = new Row(table.file, record.line(), byColumn);
-      for (String column : table.required) {
-        if (row.get(column) == null) {
-          throw row.fail("falta el valor de la columna «%s».".formatted(column));
-        }
-      }
-      rows.add(row);
-    }
-    return rows;
+    return header;
   }
 
-  /** Splits ';' separated text; a quoted cell may hold ';', line breaks and doubled quotes. */
-  private static List<CsvRecord> records(String file, String text) {
-    List<CsvRecord> records = new ArrayList<>();
-    int length = text.length();
-    int line = 1;
-    int i = 0;
-    while (i < length) {
+  /**
+   * The records of ';' separated text; a quoted cell may hold ';', line breaks and doubled quotes.
+   * Blank lines, often left by spreadsheets as separators only, are skipped except the first one,
+   * which is always the header.
+   */
+  private static final class Records {
+
+    private final String file;
+    private final String text;
+    private int position;
+    private int line = 1;
+
+    Records(String file, String text) {
+      this.file = file;
+      this.text = text;
+    }
+
+    /** The next record, or null at the end of the text. */
+    CsvRecord next() {
+      while (position < text.length()) {
+        CsvRecord record = read();
+        if (record.line() == 1 || !record.blank()) {
+          return record;
+        }
+      }
+      return null;
+    }
+
+    private CsvRecord read() {
+      int length = text.length();
       int start = line;
       List<String> cells = new ArrayList<>();
+      int count = 0;
+      boolean blank = true;
       while (true) {
         StringBuilder cell = new StringBuilder();
-        if (i < length && text.charAt(i) == '"') {
-          i++;
+        if (position < length && text.charAt(position) == '"') {
+          position++;
           while (true) {
-            if (i == length) {
+            if (position == length) {
               throw error(file, start, "las comillas no están bien cerradas.");
             }
-            char c = text.charAt(i++);
+            char c = text.charAt(position++);
             if (c == '"') {
-              if (i == length || text.charAt(i) != '"') {
+              if (position == length || text.charAt(position) != '"') {
                 break;
               }
-              i++;
-            } else if (c == '\n' || (c == '\r' && (i == length || text.charAt(i) != '\n'))) {
+              position++;
+            } else if (c == '\n'
+                || (c == '\r' && (position == length || text.charAt(position) != '\n'))) {
               line++;
             }
             cell.append(c);
           }
-          if (i < length && ";\r\n".indexOf(text.charAt(i)) < 0) {
+          if (position < length && ";\r\n".indexOf(text.charAt(position)) < 0) {
             throw error(file, start, "las comillas no están bien cerradas.");
           }
         } else {
-          while (i < length && ";\r\n".indexOf(text.charAt(i)) < 0) {
-            cell.append(text.charAt(i++));
+          while (position < length && ";\r\n".indexOf(text.charAt(position)) < 0) {
+            cell.append(text.charAt(position++));
           }
         }
-        cells.add(cell.toString());
-        if (i == length || text.charAt(i) != ';') {
+        blank &= cell.isEmpty();
+        if (count++ < KEPT_CELLS) {
+          cells.add(cell.toString());
+        }
+        if (position == length || text.charAt(position) != ';') {
           break;
         }
-        i++;
+        position++;
       }
-      if (i < length && text.charAt(i) == '\r') {
-        i++;
+      if (position < length && text.charAt(position) == '\r') {
+        position++;
       }
-      if (i < length && text.charAt(i) == '\n') {
-        i++;
+      if (position < length && text.charAt(position) == '\n') {
+        position++;
       }
       line++;
-      // Blank rows, often left by spreadsheets as separators only, are not kept: a file full of
-      // them would exhaust the memory. The first line is always the header.
-      if (start == 1 || !cells.stream().allMatch(String::isEmpty)) {
-        records.add(new CsvRecord(start, cells));
-      }
+      return new CsvRecord(start, cells, count, blank);
     }
-    return records;
   }
 
   private ProblemDocument document(String name) {
-    readGrid();
+    readDays();
+    readPeriods();
     return new ProblemDocument(
         name,
         new ProblemDocument.Grid(days, periods),
@@ -240,46 +273,57 @@ final class CsvImport {
         null);
   }
 
-  private void readGrid() {
+  private void readDays() {
     Set<String> names = new HashSet<>();
-    for (Row row : tables.get(Table.DAYS)) {
-      if (!names.add(row.get("name"))) {
-        throw row.fail("el día «%s» está repetido.".formatted(row.get("name")));
-      }
-      days.add(row.get("name"));
-    }
+    days.addAll(
+        rows(
+            Table.DAYS,
+            row -> {
+              if (!names.add(row.get("name"))) {
+                throw row.fail("el día «%s» está repetido.".formatted(row.get("name")));
+              }
+              return row.get("name");
+            }));
+  }
+
+  private void readPeriods() {
     Set<String> labels = new HashSet<>();
-    for (Row row : tables.get(Table.PERIODS)) {
-      String label = row.get("label");
-      if (!labels.add(label)) {
-        throw row.fail("el periodo «%s» está repetido.".formatted(label));
-      }
-      String breakAfter = row.get("breakAfter");
-      if (!breakAfter.equalsIgnoreCase("true") && !breakAfter.equalsIgnoreCase("false")) {
-        throw row.fail(
-            "la columna «breakAfter» debe ser true o false, no «%s».".formatted(breakAfter));
-      }
-      periods.add(new ProblemDocument.PeriodDoc(label, Boolean.parseBoolean(breakAfter)));
-    }
+    periods.addAll(
+        rows(
+            Table.PERIODS,
+            row -> {
+              String label = row.get("label");
+              if (!labels.add(label)) {
+                throw row.fail("el periodo «%s» está repetido.".formatted(label));
+              }
+              String breakAfter = row.get("breakAfter");
+              if (!breakAfter.equalsIgnoreCase("true") && !breakAfter.equalsIgnoreCase("false")) {
+                throw row.fail(
+                    "la columna «breakAfter» debe ser true o false, no «%s»."
+                        .formatted(breakAfter));
+              }
+              return new ProblemDocument.PeriodDoc(label, Boolean.parseBoolean(breakAfter));
+            }));
   }
 
   private List<ProblemDocument.TeacherDoc> teachers() {
-    return tables.get(Table.TEACHERS).stream()
-        .map(row -> {
+    return rows(
+        Table.TEACHERS,
+        row -> {
           define("Teacher", row);
           return new ProblemDocument.TeacherDoc(
               row.get("id"),
               row.get("name"),
               row.list("unavailable").stream().map(slot -> slot(row, slot)).toList(),
               row.list("undesired").stream().map(slot -> slot(row, slot)).toList());
-        })
-        .toList();
+        });
   }
 
   private List<ProblemDocument.StudentSetDoc> studentSets() {
     List<ProblemDocument.StudentSetDoc> sets =
-        tables.get(Table.STUDENT_SETS).stream()
-            .map(row -> {
+        rows(
+            Table.STUDENT_SETS,
+            row -> {
               define("Student set", row);
               return new ProblemDocument.StudentSetDoc(
                   row.get("id"),
@@ -287,43 +331,46 @@ final class CsvImport {
                   row.integer("size", row.get("size")),
                   row.get("parentId"),
                   row.get("division"));
-            })
-            .toList();
+            });
     // A parent may be defined after its Subgroups.
-    for (Row row : tables.get(Table.STUDENT_SETS)) {
-      String parent = row.get("parentId");
-      if (parent != null) {
-        reference(row, "Student set", parent, "el grupo padre «%s» no existe.");
+    for (ProblemDocument.StudentSetDoc set : sets) {
+      if (set.parentId() != null && !defined.containsKey("Student set " + set.parentId())) {
+        Location location = defined.get("Student set " + set.id());
+        throw error(
+            location.file(),
+            location.line(),
+            "el grupo padre «%s» no existe.".formatted(set.parentId()));
       }
     }
     return sets;
   }
 
   private List<ProblemDocument.RoomDoc> rooms() {
-    return tables.get(Table.ROOMS).stream()
-        .map(row -> {
+    return rows(
+        Table.ROOMS,
+        row -> {
           define("Room", row);
           return new ProblemDocument.RoomDoc(
               row.get("id"),
               row.get("name"),
               row.integer("capacity", row.get("capacity")),
               row.get("type"));
-        })
-        .toList();
+        });
   }
 
   private List<ProblemDocument.SubjectDoc> subjects() {
-    return tables.get(Table.SUBJECTS).stream()
-        .map(row -> {
+    return rows(
+        Table.SUBJECTS,
+        row -> {
           define("Subject", row);
           return new ProblemDocument.SubjectDoc(row.get("id"), row.get("name"));
-        })
-        .toList();
+        });
   }
 
   private List<ProblemDocument.LessonDoc> lessons() {
-    return tables.get(Table.LESSONS).stream()
-        .map(row -> {
+    return rows(
+        Table.LESSONS,
+        row -> {
           define("Lesson", row);
           reference(row, "Subject", row.get("subjectId"), "la materia «%s» no existe.");
           for (String teacher : row.list("teacherIds")) {
@@ -341,24 +388,23 @@ final class CsvImport {
                   .map(n -> row.integer("sessionLengths", n))
                   .toList(),
               row.get("roomType"));
-        })
-        .toList();
+        });
   }
 
   private List<ProblemDocument.BlockDoc> blocks() {
-    return tables.get(Table.BLOCKS).stream()
-        .map(row -> {
+    return rows(
+        Table.BLOCKS,
+        row -> {
           define("Block", row);
           for (String lesson : row.list("lessonIds")) {
             reference(row, "Lesson", lesson, "la carga «%s» no existe.");
           }
           return new ProblemDocument.BlockDoc(row.get("id"), row.list("lessonIds"));
-        })
-        .toList();
+        });
   }
 
   private void define(String kind, Row row) {
-    if (defined.put(kind + " " + row.get("id"), row) != null) {
+    if (defined.put(kind + " " + row.get("id"), new Location(row.file(), row.line())) != null) {
       throw row.fail("el identificador «%s» está repetido.".formatted(row.get("id")));
     }
   }

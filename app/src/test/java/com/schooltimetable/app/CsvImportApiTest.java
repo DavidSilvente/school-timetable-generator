@@ -11,9 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -309,6 +312,60 @@ class CsvImportApiTest extends ApiTest {
     assertThat(tree(response).get("detail").asString())
         .isEqualTo("La petición supera el tamaño máximo de 5 MB.");
     assertThat(problemCount()).isEqualTo(before);
+  }
+
+  @Test
+  void filesThatTogetherExceedFiveMegabytesAreRejected() throws Exception {
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    for (String file : new String[] {"subjects.csv", "rooms.csv"}) {
+      files.put(file, files.get(file) + "\n".repeat(3 * 1024 * 1024));
+    }
+    int before = problemCount();
+
+    var response = upload("IES", uploads(files));
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(413);
+    assertThat(tree(response).get("detail").asString())
+        .isEqualTo("La petición supera el tamaño máximo de 5 MB.");
+    assertThat(problemCount()).isEqualTo(before);
+  }
+
+  /** The test JVM's heap cannot hold these if every row is kept before the first is checked. */
+  @Test
+  void millionsOfRowsAreRejectedAtTheFirstErrorWithoutKeepingThem() throws Exception {
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    files.put("days.csv", "name\n" + "a\n".repeat(2_400_000));
+    List<Upload> uploads = uploads(files);
+    int before = problemCount();
+
+    List<Callable<HttpResponse<String>>> requests =
+        Collections.nCopies(6, () -> upload("IES", uploads));
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var future : executor.invokeAll(requests)) {
+        var response = future.get();
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(400);
+        assertThat(tree(response).get("detail").asString())
+            .isEqualTo("days.csv, línea 3: el día «a» está repetido.");
+      }
+    }
+    assertThat(problemCount()).isEqualTo(before);
+  }
+
+  @Test
+  void allTheColumnsOfAVeryWideRowAreCounted() throws Exception {
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    files.put("subjects.csv", "id;name\n" + ";".repeat(100_000) + "x\n");
+
+    assertRejected(
+        uploads(files), "subjects.csv, línea 2: hay 100001 columnas y la cabecera tiene 2.");
+  }
+
+  @Test
+  void lineBreaksInsideQuotedCellsCountAsLines() throws Exception {
+    Map<String, String> files = new LinkedHashMap<>(FILES);
+    files.put("subjects.csv", "id;name\n\"MAT\";\"Mate\nmáticas\r\ny\rmás\"\nX;Y;Z\n");
+
+    assertRejected(uploads(files), "subjects.csv, línea 6: hay 3 columnas y la cabecera tiene 2.");
   }
 
   @Test
