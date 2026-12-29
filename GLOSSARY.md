@@ -160,6 +160,16 @@ The sum of all Penalties. Lower is better.
 **Feasible** (válido):
 A Timetable with no Hard constraint violation.
 
+**Progress** (progreso):
+The report of a running solve each time its best complete Timetable so far
+changes: the weighted S1–S4 sum of that Timetable, how many times the best has
+changed and the time since the solve started.
+
+**Cancellation** (cancelación; "Detener" in the UI):
+A request to stop a solve early. It keeps the best Timetable found so far, if
+there is one.
+_Avoid_: Abort, kill
+
 **Verifier** (verificador):
 The component, independent of any solver, that computes every Hard
 constraint violation and the Soft score breakdown of a Timetable for a

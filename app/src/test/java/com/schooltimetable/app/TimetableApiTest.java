@@ -33,6 +33,12 @@ class TimetableApiTest extends ApiTest {
         .startsWith("text/event-stream");
     JsonNode finished = event(stream, "finished");
     assertThat(finished.get("status").asString()).isIn("OPTIMAL", "FEASIBLE");
+    assertThat(finished.get("cancelled").asBoolean()).isFalse();
+    assertThat(stream.body()).startsWith("event:progress\n");
+    JsonNode progress = event(stream, "progress");
+    assertThat(progress.propertyNames()).containsExactly("objective", "solutions", "elapsedMillis");
+    assertThat(progress.get("solutions").asInt()).isPositive();
+    assertThat(progress.get("elapsedMillis").asLong()).isNotNegative();
     assertThat(finished.get("conflict").isNull()).isTrue();
     assertThat(event(get(events), "finished")).isEqualTo(finished);
 
@@ -719,9 +725,17 @@ class TimetableApiTest extends ApiTest {
     assertProblem(response, 404, "No encontrado", detail);
   }
 
+  /** The last event of that name in a complete stream: progress events, then the final one. */
   static JsonNode event(HttpResponse<String> stream, String name) {
-    assertThat(stream.body()).startsWith("event:" + name + "\ndata:").endsWith("\n\n");
-    assertThat(stream.body().split("event:", -1)).hasSize(2);
-    return JSON.readTree(stream.body().substring(stream.body().indexOf("data:") + 5));
+    assertThat(stream.body()).endsWith("\n\n");
+    List<String> events = List.of(stream.body().split("\n\n"));
+    assertThat(events.subList(0, events.size() - 1))
+        .allMatch(e -> e.startsWith("event:progress\n"));
+    String event =
+        events.reversed().stream()
+            .filter(e -> e.startsWith("event:" + name + "\n"))
+            .findFirst()
+            .orElseThrow();
+    return JSON.readTree(event.substring(event.indexOf("data:") + 5));
   }
 }
