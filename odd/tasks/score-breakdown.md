@@ -26,11 +26,13 @@ Non-goals: editing weights from the panel, explaining hard violations here (alre
 
 ## Tasks
 
-- T1 S1–S5 engine (if needed), web, frontend and docs. Route: worker, background, parallel with FR-7 and limits (own worktree). Risk: none expected (additive field; `total` and `byConstraint` unchanged). Commit: `feat(app,frontend): show the soft score breakdown per entity`
-- T2 Verification: functional check through the public API and the browser on Compose. Route: parent. Commit: docs evidence.
+- T1 S1–S5 engine (if needed), web, frontend and docs. Route: worker, background, parallel with FR-7 and limits (own worktree). Risk: none expected (additive field; `total` and `byConstraint` unchanged). Commit: `feat(app,frontend): show the soft score breakdown per entity` (4091fba) ✓ (RED engine 4/4, app 2/49, Vitest 14/118; GREEN `./gradlew check`: engine 230, app 101, Vitest 118)
+- T2 Verification: functional check through the public API and the browser on Compose. Route: parent. Commit: docs evidence ✓ (L5)
 
 ## Log
 
 - L1 (user): "lanza en paralelo FR-7, FR-11 y los límites".
 - L2 (user answers): CSV "Varios CSV a la vez, uno por entidad (Recomendado)"; FR-11 "Restricción expandible + resaltar sesiones (Recomendado)"; branches "Rama+worktree por feature sobre FR-6 (Recomendado)"; limits "lo que me recomiendes".
 - L3 Decisions (agent): only penalties with cost above 0 are listed; the view switch keeps the highlight reachable; workers do not commit, the parent commits; Engram mirror unavailable in this session (no memory tools).
+- L4 Worker decisions (T1), accepted: the sessions live in `SoftScore` (`sessionsOf(penalty)`), not in `SoftPenalty`, so the existing verifier tests keep their records; S4 replaces "Puntuación total: 3"/"Huecos: 2" with "Penalización 3"/"Huecos 2"; names from the preview for "Sesiones repetidas en el día" and "Periodos no deseados", "Huecos" kept (it covers Teacher and Class group gaps); the view switches only for Teacher and Class group penalties (spread and changes keep the current view, their Sessions may be off-view); units "sesión repetida", "periodo no deseado", "cambio", a changes penalty is named like "Matemáticas (1º ESO A), sesión 2"; the highlight clears on any move attempt (also undo/redo and a rejected move), save and regenerate, not on pin. Native assess (f284d58..4091fba): medium, review not due.
+- L5 Browser check (parent, Compose project `stg-fr11` on 127.0.0.1:8082, 4091fba, `ies-pequeno.json`): "Generar horario" → "Penalización 16"; "Huecos 0", "Sesiones repetidas en el día 0", "Cambios respecto al horario de referencia 0" without a toggle; "▸ Periodos no deseados 16" expands (`aria-expanded` true) into 8 rows "{Profesor} · {Día} · 1 periodo no deseado · 2"; choosing "Carmen López · Jueves · …" switches the grid from group 1A to teacher T03 and highlights one card (Inglés, 2º ESO C), `aria-pressed` true; choosing it again clears it (0 highlighted). API: `penalties` cost sum 16 = `total`, T03 has Monday `L003#2` and Thursday `L027#1`. Gaps were 0 in this sample, so their rows were not seen in the browser (Vitest covers them). Compose stopped and its throwaway volume removed.
