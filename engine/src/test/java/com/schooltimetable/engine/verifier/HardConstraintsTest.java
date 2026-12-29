@@ -259,6 +259,32 @@ class HardConstraintsTest {
   }
 
   @Test
+  void checksTheCapacityOfARoomOfAnotherType() {
+    var builder =
+        base().room("R1", 29, "gym").lesson("L1", List.of("T1"), List.of("G1"), List.of(1), "lab");
+
+    assertViolations(
+        verify(builder, at("L1", 0, 0, 0, "R1")),
+        violation(ROOM_CAPACITY, 0, 0, List.of("R1"), id("L1", 0)),
+        violation(ROOM_TYPE, 0, 0, List.of("R1"), id("L1", 0)));
+  }
+
+  @Test
+  void aRoomOfAnotherTypeIsStillOccupied() {
+    var builder =
+        base()
+            .room("R1", 30, "gym")
+            .lesson("L1", List.of("T1"), List.of("G1"), List.of(1), "lab")
+            .lesson("L2", List.of("T2"), List.of("G2"), List.of(1), "lab");
+
+    assertViolations(
+        verify(builder, at("L1", 0, 0, 0, "R1"), at("L2", 0, 0, 0, "R1")),
+        violation(ROOM_CLASH, 0, 0, List.of("R1"), id("L1", 0), id("L2", 0)),
+        violation(ROOM_TYPE, 0, 0, List.of("R1"), id("L1", 0)),
+        violation(ROOM_TYPE, 0, 0, List.of("R1"), id("L2", 0)));
+  }
+
+  @Test
   void reportsARoomOnALessonWithoutRoomTypeAndNothingElseAboutThatRoom() {
     var builder =
         base().room("R1", 1, "lab").lesson("L1", "T1", "G1", 1).lesson("L2", "T2", "G2", 1);

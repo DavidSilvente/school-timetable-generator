@@ -8,8 +8,26 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * One violation of a Hard constraint. {@code resourceIds} are the ids of the Teachers, Student
- * sets, Rooms or Simultaneous block involved, as the constraint dictates.
+ * One violation of a Hard constraint. What {@code resourceIds} and {@code slot} hold depends on the
+ * constraint:
+ *
+ * <table>
+ *   <caption>Fields per constraint</caption>
+ *   <tr><th>Constraint<th>resourceIds<th>slot
+ *   <tr><td>H1 Teacher clash<td>the Teacher<td>the shared Slot
+ *   <tr><td>H2 Student clash<td>the Class group, the Subgroup, or the two Subgroups<td>the shared
+ *       Slot
+ *   <tr><td>H3 Room clash<td>the Room<td>the shared Slot
+ *   <tr><td>H4 unknown Session<td>none<td>the Assignment's start
+ *   <tr><td>H4 missing or duplicate<td>none<td>empty
+ *   <tr><td>H5 Teacher unavailable<td>the Teacher<td>the occupied unavailable Slot
+ *   <tr><td>H6 Room capacity<td>the Room<td>the assigned start
+ *   <tr><td>H7 Room type<td>the assigned Room, if any<td>the assigned start
+ *   <tr><td>H8 Pin<td>the Pin's Room, if any<td>the Pin's start (the assigned values are in the
+ *       Timetable)
+ *   <tr><td>H9 Block<td>the Block<td>empty
+ *   <tr><td>H10 Session fit<td>none<td>the assigned start
+ * </table>
  */
 public record HardViolation(
     HardConstraint constraint,

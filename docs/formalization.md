@@ -87,6 +87,11 @@ Notes:
 - H2 posts one constraint per cohort, which is exact for Split groups and
   Electives: French and German Subgroups never share a cohort, French and
   lab-A always do.
+  The Verifier checks the same condition pairwise and reports each clash
+  once: per Class group taught whole (with every Session whose audience
+  Overlaps it), else per Subgroup taught twice or per Overlapping pair of
+  Subgroups. A property test checks that the pairwise rule and the cohorts
+  agree.
 - H9 states that, for every Session length, the Lessons of a block use the
   same multiset of starting Slots. The solver may strengthen it by pairing the
   $k$-th Session of each Lesson (symmetry breaking); the Verifier checks the

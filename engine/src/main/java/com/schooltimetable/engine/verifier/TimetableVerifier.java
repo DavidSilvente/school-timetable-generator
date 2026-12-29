@@ -103,11 +103,12 @@ public final class TimetableVerifier {
     List<String> resources = roomId.stream().toList();
     Optional<Slot> start = Optional.of(assignment.start());
 
-    boolean wrongType =
-        lesson.roomType().isPresent()
-            ? !room.map(Room::type).equals(lesson.roomType())
-            : roomId.isPresent();
-    if (wrongType) {
+    // H7: a required Room that is absent, unknown or of another type, or a Room on a Lesson that
+    // requires none.
+    boolean requiredRoomMissing =
+        lesson.roomType().isPresent() && !room.map(Room::type).equals(lesson.roomType());
+    boolean unrequestedRoom = lesson.roomType().isEmpty() && roomId.isPresent();
+    if (requiredRoomMissing || unrequestedRoom) {
       add(HardConstraint.ROOM_TYPE, session.id(), resources, start);
     }
     if (lesson.roomType().isPresent()
@@ -180,8 +181,17 @@ public final class TimetableVerifier {
   }
 
   /**
-   * One violation per Class group taught as a whole that shares the Slot; among Subgroups alone,
-   * one per overlapping pair (or per Subgroup taught twice).
+   * H2 for one Slot, reported once per clash:
+   *
+   * <ol>
+   *   <li>a Class group taught whole: one violation naming the group, with every Session whose
+   *       audience Overlaps it (its Subgroups included);
+   *   <li>a Subgroup taught twice: one violation naming the Subgroup;
+   *   <li>two Subgroups that Overlap (different Divisions): one violation naming both.
+   * </ol>
+   *
+   * Subgroups of a Class group taught whole are left out of 2 and 3: case 1 already lists their
+   * Sessions, and checking them again would report the same clash twice.
    */
   private void checkStudentClashes(Slot slot, List<Session> sessions) {
     Map<String, List<Session>> bySet = new TreeMap<>();
@@ -199,11 +209,16 @@ public final class TimetableVerifier {
         addClash(HardConstraint.STUDENT_CLASH, slot, List.of(setId), sharing);
       }
     }
-    List<String> subgroups =
+    List<String> subgroupsOfSplitGroups =
         bySet.keySet().stream()
             .filter(
                 id -> studentSet(id).parentId().filter(p -> !wholeGroups.contains(p)).isPresent())
             .toList();
+    checkSubgroupClashes(slot, subgroupsOfSplitGroups, bySet);
+  }
+
+  private void checkSubgroupClashes(
+      Slot slot, List<String> subgroups, Map<String, List<Session>> bySet) {
     for (int i = 0; i < subgroups.size(); i++) {
       String first = subgroups.get(i);
       addClash(HardConstraint.STUDENT_CLASH, slot, List.of(first), bySet.get(first));
