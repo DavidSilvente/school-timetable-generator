@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /** The CP-SAT model of one Problem, with variables only on pruned domains (H5–H8, H10). */
 final class TimetableModel {
@@ -73,6 +74,16 @@ final class TimetableModel {
     return model;
   }
 
+  /** The weighted S1–S4 sum as an expression, to read it from a solution. */
+  LinearArgument objective() {
+    return objective;
+  }
+
+  /** The number of changed Sessions; counted only with {@code countChanges} or a weight. */
+  LinearArgument changedCount() {
+    return changedCount;
+  }
+
   /** Replaces the weighted objective with the number of changed Sessions. */
   void minimizeChangesFirst() {
     model.minimize(changedCount);
@@ -89,23 +100,22 @@ final class TimetableModel {
     model.minimize(objective);
   }
 
-  /** The weighted S1–S4 sum of the solution {@code solver} found, whatever it minimized. */
-  long weightedObjective(CpSolver solver) {
-    return solver.value(objective);
+  Timetable timetable(CpSolver solver) {
+    return timetable(solver::booleanValue);
   }
 
-  Timetable timetable(CpSolver solver) {
+  /** The Timetable of a solution, read through the value of each literal. */
+  Timetable timetable(Predicate<BoolVar> value) {
     List<Assignment> assignments = new ArrayList<>(vars.size());
     vars.forEach((id, v) ->
         assignments.add(
-            new Assignment(
-                id, chosen(solver, v.starts()).orElseThrow(), chosen(solver, v.rooms()))));
+            new Assignment(id, chosen(value, v.starts()).orElseThrow(), chosen(value, v.rooms()))));
     return new Timetable(assignments);
   }
 
-  private static <K> Optional<K> chosen(CpSolver solver, Map<K, BoolVar> literals) {
+  private static <K> Optional<K> chosen(Predicate<BoolVar> value, Map<K, BoolVar> literals) {
     return literals.entrySet().stream()
-        .filter(e -> solver.booleanValue(e.getValue()))
+        .filter(e -> value.test(e.getValue()))
         .map(Map.Entry::getKey)
         .findFirst();
   }

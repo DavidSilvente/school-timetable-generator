@@ -17,9 +17,10 @@ const pageRoutes = {
   'GET /api/problems/p1/checks': { body: { findings: [] } },
 };
 
-async function generate() {
+async function generate(routes: Parameters<typeof fakeFetch>[0] = {}) {
   const fetch = fakeFetch({
     ...pageRoutes,
+    ...routes,
     'POST /api/problems/p1/solves': { status: 202, body: { solveId: 's1' } },
   });
   render(<ProblemPage problemId="p1" />);
@@ -27,6 +28,7 @@ async function generate() {
   expect(await screen.findByText('Generando…')).toBeDefined();
   expect(FakeEventSource.last.url).toBe('/api/solves/s1/events');
   expect(fetch.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body).toBe('{"timeLimitSeconds":10}');
+  return fetch;
 }
 
 it('opens the timetable when the solve finishes', async () => {
@@ -114,4 +116,83 @@ it('shows the name of a saved version in the timetable list', async () => {
   const version = await screen.findByRole('link', { name: 'Versión «Borrador»' });
   expect(version.getAttribute('href')).toBe('#/timetables/v1');
   expect(screen.getByRole('link', { name: /^Horario del / }).getAttribute('href')).toBe('#/timetables/tt1');
+});
+
+const cancellation = 'POST /api/solves/s1/cancellation';
+const accepted = { [cancellation]: { status: 204, body: null } };
+
+const emit = (type: string, data: unknown) => {
+  act(() => {
+    FakeEventSource.last.emit(type, data);
+  });
+};
+const progress = (objective: number, solutions: number, elapsedMillis: number) => {
+  emit('progress', { objective, solutions, elapsedMillis });
+};
+const stopButton = (name = 'Detener') => screen.getByRole<HTMLButtonElement>('button', { name });
+
+it('shows the best solution so far and keeps watching', async () => {
+  await generate();
+  expect(screen.queryByText(/Mejor solución/)).toBeNull();
+  expect(stopButton().type).toBe('button');
+  progress(1300, 1, 999);
+  expect(screen.getByText('Mejor solución: penalización 1300 (1 solución, 0 s)')).toBeDefined();
+  progress(1240, 3, 4999);
+  expect(screen.getByText('Mejor solución: penalización 1240 (3 soluciones, 4 s)')).toBeDefined();
+  expect(screen.queryByText(/penalización 1300/)).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('Generando…');
+  expect(FakeEventSource.last.closed).toBe(false);
+});
+
+it('sends the cancellation and waits for the final event', async () => {
+  const fetch = await generate(accepted);
+  await userEvent.click(stopButton());
+  expect(fetch.mock.calls.filter(([path]) => path === '/api/solves/s1/cancellation')).toEqual([
+    ['/api/solves/s1/cancellation', { method: 'POST' }],
+  ]);
+  progress(1240, 3, 4000);
+  expect(stopButton('Deteniendo…').disabled).toBe(true);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(FakeEventSource.last.closed).toBe(false);
+});
+
+it('opens the timetable of a cancelled solve', async () => {
+  await generate(accepted);
+  await userEvent.click(stopButton());
+  emit('finished', { status: 'FEASIBLE', timetableId: 'tt1', conflict: null, cancelled: true });
+  expect(window.location.hash).toBe('#/timetables/tt1');
+});
+
+it('says that the solve stopped before finding a timetable, and starts the next one afresh', async () => {
+  await generate(accepted);
+  await userEvent.click(stopButton());
+  emit('finished', { status: 'UNKNOWN', timetableId: null, conflict: null, cancelled: true });
+  expect(screen.getByRole('alert').textContent).toBe('Se detuvo antes de encontrar un horario.');
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Deten/ })).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Generar horario' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(stopButton().disabled).toBe(false);
+});
+
+it('does not carry the progress line over to the next solve', async () => {
+  await generate();
+  progress(1240, 3, 4000);
+  emit('failed', { detail: 'No se ha podido generar el horario.' });
+  expect(screen.queryByText(/Mejor solución/)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Generar horario' }));
+  expect(screen.queryByText(/Mejor solución/)).toBeNull();
+});
+
+it('lets the user retry a failed cancellation while it keeps watching', async () => {
+  await generate({ [cancellation]: { status: 404, body: { detail: 'No existe la resolución s1.' } } });
+  await userEvent.click(stopButton());
+  expect((await screen.findByRole('alert')).textContent).toBe('No existe la resolución s1.');
+  expect(stopButton().disabled).toBe(false);
+  expect(FakeEventSource.last.closed).toBe(false);
+  progress(1240, 3, 4000);
+  expect(screen.getByText('Mejor solución: penalización 1240 (3 soluciones, 4 s)')).toBeDefined();
+  emit('finished', { status: 'FEASIBLE', timetableId: 'tt1', conflict: null, cancelled: false });
+  expect(window.location.hash).toBe('#/timetables/tt1');
 });

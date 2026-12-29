@@ -1,10 +1,8 @@
 package com.schooltimetable.web;
 
 import com.schooltimetable.engine.solver.SolveOptions;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -57,26 +55,22 @@ class SolveController {
 
   @GetMapping(value = "/solves/{solveId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   SseEmitter events(@PathVariable UUID solveId) {
-    CompletableFuture<SolveService.Outcome> solve =
-        solves
-            .find(solveId)
-            .orElseThrow(() -> ApiErrors.notFound("No existe la resolución " + solveId + "."));
+    Solve solve = require(solveId);
     // No timeout: a queued or long solve outlasts the container's default of 30 s.
     SseEmitter emitter = new SseEmitter(0L);
-    var _ = solve.thenAccept(outcome -> send(emitter, outcome));
+    solve.subscribe(emitter);
     return emitter;
   }
 
-  private static void send(SseEmitter emitter, SolveService.Outcome outcome) {
-    try {
-      emitter.send(
-          SseEmitter.event()
-              .name(outcome.event())
-              .data(outcome.data(), MediaType.APPLICATION_JSON));
-      emitter.complete();
-    } catch (IOException e) {
-      // The subscriber left.
-      emitter.completeWithError(e);
-    }
+  @PostMapping("/solves/{solveId}/cancellation")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void cancel(@PathVariable UUID solveId) {
+    solves.cancel(require(solveId));
+  }
+
+  private Solve require(UUID solveId) {
+    return solves
+        .find(solveId)
+        .orElseThrow(() -> ApiErrors.notFound("No existe la resolución " + solveId + "."));
   }
 }

@@ -16,10 +16,7 @@ class SampleApiTest extends ApiTest {
 
     var started = post("/api/problems/" + problemId + "/solves", "{\"timeLimitSeconds\": 10}");
     String solveId = tree(started).get("solveId").asString();
-    String events = get("/api/solves/" + solveId + "/events").body();
-
-    assertThat(events).startsWith("event:finished\ndata: ");
-    var finished = JSON.readTree(events.substring(events.indexOf('{')));
+    var finished = TimetableApiTest.event(get("/api/solves/" + solveId + "/events"), "finished");
     assertThat(finished.get("status").asString()).isIn("OPTIMAL", "FEASIBLE");
     var timetable = tree(get("/api/timetables/" + finished.get("timetableId").asString()));
     assertThat(timetable.get("report").get("feasible").asBoolean()).isTrue();

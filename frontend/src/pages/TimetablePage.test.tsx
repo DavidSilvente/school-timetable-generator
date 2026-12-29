@@ -180,13 +180,14 @@ it('shows the detail and leaves the card unpinned when the pin is rejected', asy
   expect(slotOf(card).queryByText('Fijada')).toBeNull();
 });
 
-async function regenerate() {
+async function regenerate(routes: Parameters<typeof fakeFetch>[0] = {}) {
   vi.stubGlobal('EventSource', FakeEventSource);
   window.location.hash = '#/timetables/tt1';
   const fetch = fakeFetch({
     'GET /api/timetables/tt1': { body: timetable },
     'GET /api/problems/p1': problem(),
     'POST /api/timetables/tt1/regenerations': { status: 202, body: { solveId: 's2' } },
+    ...routes,
   });
   render(<TimetablePage timetableId="tt1" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Regenerar' }));
@@ -196,6 +197,7 @@ async function regenerate() {
   expect(post?.[0]).toBe('/api/timetables/tt1/regenerations');
   expect(post?.[1]?.body).toBe('{"timeLimitSeconds":10}');
   expect(post?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+  return fetch;
 }
 
 it('regenerates and opens the new timetable', async () => {
@@ -219,6 +221,42 @@ it.each([
   expect(screen.getByRole('alert').textContent).toBe(message);
   expect(screen.queryByText('Regenerando…')).toBeNull();
   expect(window.location.hash).toBe('#/timetables/tt1');
+});
+
+it.each([
+  ['with a timetable', 'tt2', '#/timetables/tt2'],
+  ['without a timetable', null, '#/timetables/tt1'],
+])('shows the progress of a regeneration and stops it %s', async (_, timetableId, hash) => {
+  const fetch = await regenerate({ 'POST /api/solves/s2/cancellation': { status: 204, body: null } });
+  act(() => {
+    FakeEventSource.last.emit('progress', { objective: 80, solutions: 1, elapsedMillis: 1500 });
+  });
+  expect(screen.getByText('Mejor solución: penalización 80 (1 solución, 1 s)')).toBeDefined();
+  await userEvent.click(screen.getByRole('button', { name: 'Detener' }));
+  expect(fetch.mock.calls.at(-1)).toEqual(['/api/solves/s2/cancellation', { method: 'POST' }]);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Deteniendo…' }).disabled).toBe(true);
+  act(() => {
+    FakeEventSource.last.emit('finished', {
+      status: timetableId ? 'FEASIBLE' : 'UNKNOWN',
+      timetableId,
+      conflict: null,
+      cancelled: true,
+    });
+  });
+  expect(window.location.hash).toBe(hash);
+  if (!timetableId) {
+    expect(screen.getByRole('alert').textContent).toBe('Se detuvo antes de encontrar un horario.');
+  }
+});
+
+it('lets the user retry a failed cancellation of a regeneration', async () => {
+  await regenerate({
+    'POST /api/solves/s2/cancellation': { status: 500, body: { detail: 'No se ha podido detener.' } },
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Detener' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('No se ha podido detener.');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Detener' }).disabled).toBe(false);
+  expect(FakeEventSource.last.closed).toBe(false);
 });
 
 const regenerated = (changes: number): Timetable => ({

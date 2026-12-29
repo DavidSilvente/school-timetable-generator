@@ -146,8 +146,22 @@ export interface Conflict {
   groups: ConflictGroup[];
 }
 
+/** The best solution of a running solve. */
+export interface Progress {
+  objective: number;
+  solutions: number;
+  elapsedMillis: number;
+}
+
 export type SolveEvent =
-  | { type: 'finished'; status: SolveStatus; timetableId: string | null; conflict: Conflict | null }
+  | ({ type: 'progress' } & Progress)
+  | {
+      type: 'finished';
+      status: SolveStatus;
+      timetableId: string | null;
+      conflict: Conflict | null;
+      cancelled: boolean;
+    }
   | { type: 'failed'; detail: string };
 
 export class ApiError extends Error {
@@ -238,7 +252,11 @@ export const saveVersion = (timetableId: string, name: string) =>
 
 export const exportCsvPath = (timetableId: string) => `/api/timetables/${id(timetableId)}/export.csv`;
 
-/** Calls `onEvent` once with the final event of a solve; returns the function that unsubscribes. */
+export const cancelSolve = async (solveId: string) => {
+  await send(`/api/solves/${id(solveId)}/cancellation`, { method: 'POST' });
+};
+
+/** Calls `onEvent` with each progress event of a solve and then its final one; returns the function that unsubscribes. */
 export function watchSolve(
   solveId: string,
   onEvent: (event: SolveEvent) => void,
@@ -248,12 +266,11 @@ export function watchSolve(
     source.close();
     onEvent(event);
   };
+  source.addEventListener('progress', (message: MessageEvent<string>) => {
+    onEvent({ type: 'progress', ...(JSON.parse(message.data) as Progress) });
+  });
   source.addEventListener('finished', (message: MessageEvent<string>) => {
-    const data = JSON.parse(message.data) as {
-      status: SolveStatus;
-      timetableId: string | null;
-      conflict: Conflict | null;
-    };
+    const data = JSON.parse(message.data) as Omit<Extract<SolveEvent, { type: 'finished' }>, 'type'>;
     end({ type: 'finished', ...data });
   });
   source.addEventListener('failed', (message: MessageEvent<string>) => {
