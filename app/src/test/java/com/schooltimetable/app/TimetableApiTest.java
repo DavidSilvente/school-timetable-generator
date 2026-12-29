@@ -477,7 +477,8 @@ class TimetableApiTest extends ApiTest {
   void aVersionCanBeSavedAgainWithARepeatedNameOfUpToAHundredCharacters() throws Exception {
     String problemId = importProblem();
     String source = solvedTimetable(problemId);
-    String name = "x".repeat(100);
+    // Characters are code points: each of these takes two UTF-16 units.
+    String name = "😀".repeat(100);
 
     String first = version(source, " " + name + " ");
     String second = version(first, name);
@@ -495,8 +496,22 @@ class TimetableApiTest extends ApiTest {
         arguments("{\"name\": \"\"}", missing),
         arguments("{\"name\": \"   \"}", missing),
         arguments(
-            "{\"name\": \"" + "x".repeat(101) + "\"}",
+            "{\"name\": \"" + "😀".repeat(101) + "\"}",
             "El nombre no puede tener más de 100 caracteres."));
+  }
+
+  @Test
+  void aVersionRequestWithoutAValidBodyIsRejectedAndStoresNothing() throws Exception {
+    String problemId = importProblem();
+    String path = "/api/timetables/" + solvedTimetable(problemId) + "/versions";
+
+    assertProblem(
+        send(request(path).POST(java.net.http.HttpRequest.BodyPublishers.noBody())),
+        400,
+        "Documento no válido",
+        "JSON mal formado o incompleto en la línea 1, columna 1.");
+    assertProblem(post(path, "{"), 400, "Documento no válido", "línea 1");
+    assertThat(tree(get("/api/problems/" + problemId + "/timetables")).size()).isEqualTo(1);
   }
 
   @ParameterizedTest
@@ -614,6 +629,28 @@ class TimetableApiTest extends ApiTest {
 
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
     assertThat(response.body()).contains("\r\nMartes;3ª;Matemáticas;1º ESO A;Ana García;\r\n");
+  }
+
+  @Test
+  void exportedNamesThatASpreadsheetWouldReadAsFormulasStartWithAQuote() throws Exception {
+    String problem =
+        CSV_PROBLEM
+            .replace("\"Eva Gil\"", "\"=HYPERLINK(\\\"x\\\")\"")
+            .replace("\"1º ESO D\"", "\"@1º ESO D\"")
+            .replace("\"Lengua\"", "\"+Lengua\"")
+            .replace("\"Laboratorio; planta 1\"", "\"-Laboratorio\"");
+    String id = solvedTimetable(importProblem(problem));
+    String path = "/api/timetables/" + id + "/assignments/";
+    put(path + "L1/0", "{\"day\": 1, \"period\": 1, \"roomId\": \"LAB1\"}");
+    put(path + "L4/0", "{\"day\": 0, \"period\": 2}");
+    put(path + "L2/1", "{\"day\": 1, \"period\": 0}");
+
+    String csv = get("/api/timetables/" + id + "/export.csv").body();
+
+    assertThat(csv)
+        .contains("\r\nLunes;3ª;\"Educación\nFísica\";'@1º ESO D;\"'=HYPERLINK(\"\"x\"\")\";\r\n")
+        .contains("\r\nMartes;1ª;'+Lengua;")
+        .contains("\r\nMartes;2ª – 3ª;Matemáticas;1º ESO A;Ana García;'-Laboratorio\r\n");
   }
 
   @Test

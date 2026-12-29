@@ -23,7 +23,13 @@ public interface TimetableStore {
       SolveStatus solverStatus,
       String assignments,
       UUID basedOn,
-      String name) {}
+      String name) {
+
+    /** A saved Version has a name and is read-only. */
+    public boolean isVersion() {
+      return name != null;
+    }
+  }
 
   /**
    * Stores a new Timetable and returns its id.

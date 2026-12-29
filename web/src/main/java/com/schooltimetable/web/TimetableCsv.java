@@ -63,14 +63,12 @@ final class TimetableCsv {
   }
 
   private static String subject(Problem problem, Lesson lesson) {
-    return problem.subjects().stream()
-        .filter(s -> s.id().equals(lesson.subjectId()))
-        .findFirst()
-        .orElseThrow()
-        .name();
+    return problem.subject(lesson.subjectId()).orElseThrow().name();
   }
 
-  private static String field(String value) {
+  private static String field(String raw) {
+    // A spreadsheet reads these leading characters as the start of a formula.
+    String value = !raw.isEmpty() && "=+-@\t\r".indexOf(raw.charAt(0)) >= 0 ? "'" + raw : raw;
     return value.chars().anyMatch(c -> c == ';' || c == '"' || c == '\r' || c == '\n')
         ? "\"" + value.replace("\"", "\"\"") + "\""
         : value;

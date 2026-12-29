@@ -106,7 +106,7 @@ class TimetableController {
     if (name.isEmpty()) {
       throw ApiErrors.badRequest("Falta el campo obligatorio name.");
     }
-    if (name.length() > MAX_NAME_LENGTH) {
+    if (name.codePointCount(0, name.length()) > MAX_NAME_LENGTH) {
       throw ApiErrors.badRequest(
           "El nombre no puede tener más de " + MAX_NAME_LENGTH + " caracteres.");
     }
@@ -139,7 +139,7 @@ class TimetableController {
       @PathVariable int index,
       @RequestBody(required = false) byte[] body) {
     StoredTimetable timetable = require(id);
-    if (timetable.name() != null) {
+    if (timetable.isVersion()) {
       throw ApiErrors.conflict("Las versiones guardadas no se pueden modificar.");
     }
     Problem problem = problemOf(timetable);
