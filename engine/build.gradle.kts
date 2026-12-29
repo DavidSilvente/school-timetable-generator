@@ -5,9 +5,30 @@ import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 plugins { id("java-conventions") }
 
 dependencies {
+  implementation(libs.ortools.java)
+
   testImplementation(platform(libs.junit.bom))
   testImplementation("org.junit.jupiter:junit-jupiter")
   testImplementation(libs.assertj.core)
+}
+
+// OR-Tools loads its native library through System.loadLibrary (JEP 472).
+val nativeAccess = "--enable-native-access=ALL-UNNAMED"
+
+tasks.test {
+  jvmArgs(nativeAccess)
+  useJUnitPlatform { excludeTags("benchmark") }
+}
+
+tasks.register<Test>("benchmark") {
+  group = "verification"
+  description = "Runs the solver benchmark (several minutes); not part of check."
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  jvmArgs(nativeAccess)
+  useJUnitPlatform { includeTags("benchmark") }
+  testLogging.showStandardStreams = true
+  outputs.upToDateWhen { false }
 }
 
 val forbiddenGroups = listOf("org.springframework", "jakarta.persistence", "com.fasterxml.jackson", "tools.jackson")

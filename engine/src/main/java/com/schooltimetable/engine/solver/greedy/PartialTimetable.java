@@ -1,0 +1,170 @@
+package com.schooltimetable.engine.solver.greedy;
+
+import com.schooltimetable.engine.model.Assignment;
+import com.schooltimetable.engine.model.Lesson;
+import com.schooltimetable.engine.model.Problem;
+import com.schooltimetable.engine.model.Session;
+import com.schooltimetable.engine.model.SessionId;
+import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.StudentGroup;
+import com.schooltimetable.engine.model.TimeGrid;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The Assignments placed so far, with the occupancy needed to check them and price the next one.
+ */
+final class PartialTimetable {
+
+  private record Placed(Session session, Assignment assignment) {}
+
+  private final Problem problem;
+  private final TimeGrid grid;
+  private final Map<SessionId, Placed> placed = new HashMap<>();
+  private final Map<Slot, List<Placed>> occupants = new HashMap<>();
+  private final Map<String, int[][]> teacherBusy = new HashMap<>();
+  private final Map<String, int[][]> classGroupBusy = new HashMap<>();
+  private final Map<String, int[]> lessonDays = new HashMap<>();
+  private final Map<SessionId, Assignment> reference = new HashMap<>();
+
+  PartialTimetable(Problem problem) {
+    this.problem = problem;
+    this.grid = problem.timeGrid();
+    problem
+        .reference()
+        .ifPresent(
+            previous -> previous.assignments().forEach(a -> reference.putIfAbsent(a.session(), a)));
+  }
+
+  Assignment assignment(SessionId id) {
+    return placed.get(id).assignment();
+  }
+
+  /** Whether the Session can take this start and Room without breaking H1–H3, H5 or H10. */
+  boolean canPlace(Session session, Slot start, Optional<String> roomId) {
+    if (!grid.fits(start, session.length())) {
+      return false;
+    }
+    Lesson lesson = session.lesson();
+    for (Slot slot : grid.occupied(start, session.length())) {
+      for (String teacherId : lesson.teacherIds()) {
+        if (problem.teacher(teacherId).orElseThrow().unavailable().contains(slot)) {
+          return false;
+        }
+      }
+      for (Placed other : occupants.getOrDefault(slot, List.of())) {
+        if (clash(lesson, other.session().lesson())
+            || (roomId.isPresent() && roomId.equals(other.assignment().roomId()))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private boolean clash(Lesson a, Lesson b) {
+    return a.teacherIds().stream().anyMatch(b.teacherIds()::contains)
+        || a.studentSetIds().stream()
+            .anyMatch(set -> b.studentSetIds().stream().anyMatch(o -> problem.overlaps(set, o)));
+  }
+
+  /** Places the Session and returns the increase of the weighted soft score. */
+  long place(Session session, Slot start, Optional<String> roomId) {
+    Assignment assignment = new Assignment(session.id(), start, roomId);
+    Placed added = new Placed(session, assignment);
+    placed.put(session.id(), added);
+    int day = start.day();
+    long spread = lessonDay(session)[day]++ > 0 ? 1 : 0;
+    long gaps = 0;
+    long undesired = 0;
+    for (String teacherId : session.lesson().teacherIds()) {
+      int[] busy = busy(teacherBusy, teacherId)[day];
+      gaps -= gaps(busy);
+      for (Slot slot : grid.occupied(start, session.length())) {
+        busy[slot.period()]++;
+        if (problem.teacher(teacherId).orElseThrow().undesired().contains(slot)) {
+          undesired++;
+        }
+      }
+      gaps += gaps(busy);
+    }
+    for (String groupId : classGroups(session.lesson())) {
+      int[] busy = busy(classGroupBusy, groupId)[day];
+      gaps -= gaps(busy);
+      for (Slot slot : grid.occupied(start, session.length())) {
+        busy[slot.period()]++;
+      }
+      gaps += gaps(busy);
+    }
+    for (Slot slot : grid.occupied(start, session.length())) {
+      occupants.computeIfAbsent(slot, s -> new ArrayList<>()).add(added);
+    }
+    return problem.weights().gaps() * gaps
+        + problem.weights().spread() * spread
+        + problem.weights().undesiredSlots() * undesired
+        + problem.weights().changes() * (changed(session, assignment) ? 1L : 0L);
+  }
+
+  void remove(Session session) {
+    Placed removed = placed.remove(session.id());
+    Slot start = removed.assignment().start();
+    lessonDay(session)[start.day()]--;
+    for (Slot slot : grid.occupied(start, session.length())) {
+      occupants.get(slot).remove(removed);
+      for (String teacherId : session.lesson().teacherIds()) {
+        busy(teacherBusy, teacherId)[slot.day()][slot.period()]--;
+      }
+      for (String groupId : classGroups(session.lesson())) {
+        busy(classGroupBusy, groupId)[slot.day()][slot.period()]--;
+      }
+    }
+  }
+
+  private int[] lessonDay(Session session) {
+    return lessonDays.computeIfAbsent(session.lesson().id(), id -> new int[grid.dayCount()]);
+  }
+
+  private int[][] busy(Map<String, int[][]> byId, String id) {
+    return byId.computeIfAbsent(id, k -> new int[grid.dayCount()][grid.periodCount()]);
+  }
+
+  private Set<String> classGroups(Lesson lesson) {
+    Set<String> groups = new LinkedHashSet<>();
+    for (String setId : lesson.studentSetIds()) {
+      StudentGroup set = problem.studentSet(setId).orElseThrow();
+      groups.add(set.parentId().orElse(setId));
+    }
+    return groups;
+  }
+
+  private static int gaps(int[] busy) {
+    int first = -1;
+    int last = -1;
+    int count = 0;
+    for (int p = 0; p < busy.length; p++) {
+      if (busy[p] > 0) {
+        first = first < 0 ? p : first;
+        last = p;
+        count++;
+      }
+    }
+    return count == 0 ? 0 : last - first + 1 - count;
+  }
+
+  private boolean changed(Session session, Assignment now) {
+    Assignment before = reference.get(session.id());
+    if (before == null) {
+      return false;
+    }
+    boolean otherRoom =
+        session.lesson().roomType().isPresent()
+            && before.roomId().isPresent()
+            && !before.roomId().equals(now.roomId());
+    return otherRoom || !before.start().equals(now.start());
+  }
+}
