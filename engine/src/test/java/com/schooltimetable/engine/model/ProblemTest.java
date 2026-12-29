@@ -249,6 +249,12 @@ class ProblemTest {
     assertRejected(base().lesson("L2", "T1", "G1", 0), "L2", "length 0");
   }
 
+  @Test
+  void rejectsLessonWithBlankRoomType() {
+    assertRejected(
+        base().lesson("L1", List.of("T1"), List.of("G1"), List.of(1), " "), "L1", "room type");
+  }
+
   // S4.6
 
   private static ProblemBuilder twoLessons() {

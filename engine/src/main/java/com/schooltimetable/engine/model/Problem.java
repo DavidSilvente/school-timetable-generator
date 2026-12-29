@@ -155,6 +155,7 @@ public final class Problem {
     for (int length : lesson.sessionLengths()) {
       require(length == 1 || length == 2, prefix + "session length " + length + " is not 1 or 2");
     }
+    lesson.roomType().ifPresent(type -> require(!type.isBlank(), prefix + "blank room type"));
   }
 
   private void checkBlock(SimultaneousBlock block) {

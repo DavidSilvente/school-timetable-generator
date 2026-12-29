@@ -13,7 +13,7 @@ Branch `feat/domain-model-verifier` from `main`. Roadmap step 3: the domain mode
   - S4.2 a Teacher unavailable/undesired Slot outside the grid;
   - S4.3 a Student set with size ≤ 0; a Subgroup whose parent is unknown or is itself a Subgroup; a blank Division; a Subgroup larger than its Class group;
   - S4.4 a Room with capacity ≤ 0 or blank type;
-  - S4.5 a Lesson with unknown Subject; no Teacher, unknown or repeated Teacher; no Student set, unknown Student set, or two Student sets that Overlap (GLOSSARY); no Session; a Session length other than 1 or 2;
+  - S4.5 a Lesson with unknown Subject; no Teacher, unknown or repeated Teacher; no Student set, unknown Student set, or two Student sets that Overlap (GLOSSARY); no Session; a Session length other than 1 or 2; a blank required Room type;
   - S4.6 a Block with fewer than 2 Lessons, an unknown Lesson, a Lesson in two Blocks, or Lessons whose sorted Session lengths differ;
   - S4.7 a Pin on an unknown Session, two Pins on one Session, a start outside the grid, an unknown Room, or a Room on a Lesson without Room type;
   - S4.8 the Reference timetable is not validated (it may name Sessions removed since; they are ignored).
@@ -45,6 +45,7 @@ Slice: about 3,700 authored lines in 5 commits, past the ~400 advisory budget; t
 ## Log
 
 - L1 (user, after the plan "3. Modelo de dominio y formalización CP-SAT juntos, con el verificador como especificación ejecutable"): "vale vamos con ello".
+- L6 Native review `review-7272acdc6edcccf0` approved with 1 advisory finding (R3-001: a Lesson with a blank Room type was accepted and could only fail H7); owner: "arreglamos eso, hacemos un PR, y arreglas las erratas". S4.5 now rejects a blank required Room type.
 - L5 Native review `review-475ed089a920fd7a` (whole branch) approved with 4 advisory findings; owner: "arregla esos cuatro primero". Fixed: R3-001 (tests pin that a Room of another type is still occupied, H3, and capacity-checked, H6), R2-002 (H7 condition split in two named cases), R2-003 (`HardViolation` documents resourceIds and slot per constraint), R2-001 (`checkStudentClashes` documents its three cases and why Subgroups of a group taught whole are skipped; formalization §3 notes the reporting shape).
 - L4 Native review `review-87ff838a95250470` approved with 4 advisory findings; owner: "me parece bien vamos a arreglar eso primero". Fixed: R3-001 (SoftWeights tests), R2-001 (`checkClashes` renamed `checkOccupiedSlot`, it also runs H5), R3-002 (H8 carries the Pin's start and Room, S5.6); R2-002 was already fixed by b168938.
 - L3 Worker decisions (T4/T5), accepted: H2 reports one violation per Class group taught whole in the Slot, else one per overlapping Subgroup pair; with duplicate Assignments the first in list order is used (S5.1), so the report depends on order only then; `SoftPenalty` carries an `EntityKind` (Teacher and Class group ids may coincide); S3 counts occupied Periods per Teacher (equals the formalization sum whenever H1 holds); a Room of another type still occupies the Room (H3) and is checked for capacity (H6).
