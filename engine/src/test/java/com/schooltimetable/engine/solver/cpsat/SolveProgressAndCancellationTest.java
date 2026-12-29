@@ -2,6 +2,7 @@ package com.schooltimetable.engine.solver.cpsat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.ortools.sat.CpSolver;
 import com.schooltimetable.engine.instances.SyntheticInstances;
 import com.schooltimetable.engine.instances.SyntheticInstances.Instance;
 import com.schooltimetable.engine.instances.SyntheticInstances.Size;
@@ -27,6 +28,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -130,13 +132,20 @@ class SolveProgressAndCancellationTest {
         });
     Problem problem = withReference(instance.problem(), new Timetable(before), pins);
     Cancellation cancellation = new Cancellation();
+    AtomicInteger runs = new AtomicInteger();
+    CpSatSolver solver =
+        new CpSatSolver(() -> {
+          runs.incrementAndGet();
+          return new CpSolver();
+        });
 
     SolveResult result =
-        new CpSatSolver()
-            .solve(
-                problem, new SolveOptions(LONG, true), cancelAtFirst(cancellation), cancellation);
+        solver.solve(
+            problem, new SolveOptions(LONG, true), cancelAtFirst(cancellation), cancellation);
 
     assertThat(progress).hasSize(1);
+    // Only the first phase ran: the second one would have been another CP-SAT run.
+    assertThat(runs).hasValue(1);
     // The second phase would have gone on to improve on this; nothing proved it optimal.
     assertThat(result.status()).isEqualTo(SolveStatus.FEASIBLE);
     assertThat(result.objective()).hasValue(last().objective());

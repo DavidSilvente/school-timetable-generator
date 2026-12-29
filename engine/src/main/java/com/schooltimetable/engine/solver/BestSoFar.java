@@ -65,7 +65,10 @@ public final class BestSoFar {
       return search;
     }
     if (timetable == null) {
-      return SolveResult.without(SolveStatus.UNKNOWN, search.elapsed());
+      // A search may return a Timetable it never offered.
+      return cancellation.isCancelled()
+          ? SolveResult.without(SolveStatus.UNKNOWN, search.elapsed())
+          : search;
     }
     boolean same = search.objective().equals(OptionalLong.of(objective));
     if (same && !cancellation.isCancelled()) {

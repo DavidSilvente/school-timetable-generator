@@ -18,12 +18,24 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** The optimization mode of {@code docs/formalization.md} §2–§5 on CP-SAT (ADR-0001). */
 public final class CpSatSolver implements Solver {
 
   static {
     Loader.loadNativeLibraries();
+  }
+
+  private final Supplier<CpSolver> solvers;
+
+  public CpSatSolver() {
+    this(CpSolver::new);
+  }
+
+  /** For tests, which count the CP-SAT runs. */
+  CpSatSolver(Supplier<CpSolver> solvers) {
+    this.solvers = solvers;
   }
 
   @Override
@@ -43,13 +55,17 @@ public final class CpSatSolver implements Solver {
     }
     boolean changesFirst = options.minimizeChangesFirst() && problem.reference().isPresent();
     TimetableModel model = new TimetableModel(problem, greedy, changesFirst);
-    Search search = new Search(model, options, cancellation, best);
+    Search search = new Search(solvers, model, options, cancellation, best);
     return best.result(changesFirst ? search.changesFirst() : search.once());
   }
 
   /** The CP-SAT runs of one solve, which share its time limit and its best Timetable. */
   private record Search(
-      TimetableModel model, SolveOptions options, Cancellation cancellation, BestSoFar best) {
+      Supplier<CpSolver> solvers,
+      TimetableModel model,
+      SolveOptions options,
+      Cancellation cancellation,
+      BestSoFar best) {
 
     /**
      * Phase 1 minimizes the changed Sessions; phase 2 minimizes the weighted objective without
@@ -57,7 +73,7 @@ public final class CpSatSolver implements Solver {
      */
     SolveResult changesFirst() {
       model.minimizeChangesFirst();
-      CpSolver solver = solverFor(options, best);
+      CpSolver solver = solverFor();
       SolveStatus fewest = run(solver, true);
       if (!fewest.hasTimetable()) {
         return SolveResult.without(fewest, best.elapsed());
@@ -79,7 +95,7 @@ public final class CpSatSolver implements Solver {
     }
 
     private SolveResult once(boolean changesFirst) {
-      CpSolver solver = solverFor(options, best);
+      CpSolver solver = solverFor();
       SolveStatus status = run(solver, changesFirst);
       Duration elapsed = best.elapsed();
       return status.hasTimetable()
@@ -124,14 +140,14 @@ public final class CpSatSolver implements Solver {
                 "CP-SAT " + cpStatus + ": " + model.cpModel().validate());
       };
     }
-  }
 
-  /** A CP-SAT solver limited to what is left of the time limit. */
-  private static CpSolver solverFor(SolveOptions options, BestSoFar best) {
-    Duration remaining = options.timeLimit().minus(best.elapsed());
-    CpSolver solver = new CpSolver();
-    solver.getParameters().setMaxTimeInSeconds(Math.max(remaining.toNanos(), 0) / 1e9);
-    return solver;
+    /** A CP-SAT solver limited to what is left of the time limit. */
+    private CpSolver solverFor() {
+      Duration remaining = options.timeLimit().minus(best.elapsed());
+      CpSolver solver = solvers.get();
+      solver.getParameters().setMaxTimeInSeconds(Math.max(remaining.toNanos(), 0) / 1e9);
+      return solver;
+    }
   }
 
   /**

@@ -46,7 +46,8 @@ class SolveService {
 
   // One at a time: CP-SAT already uses every core.
   private final ExecutorService executor = Executors.newSingleThreadExecutor();
-  private final ExecutorService sender = Executors.newSingleThreadExecutor();
+  // Virtual threads: a stalled client blocks only the thread of its solve's delivery.
+  private final ExecutorService sender = Executors.newVirtualThreadPerTaskExecutor();
   private final Map<UUID, Solve> solves = new ConcurrentHashMap<>();
 
   private final Solver solver;

@@ -2,14 +2,19 @@ package com.schooltimetable.web;
 
 import com.schooltimetable.engine.solver.Cancellation;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /** One solve: how far it got, its cancellation and the subscribers to its events. */
 class Solve {
+
+  private static final Logger LOG = LoggerFactory.getLogger(Solve.class);
 
   /** A server-sent event of a solve. */
   record Event(String name, Object data) {}
@@ -19,10 +24,15 @@ class Solve {
   private boolean started;
   private boolean ended;
 
-  // Confined to the sender, a single thread: events keep their order, a subscriber misses none and
-  // gets none twice, and the solving thread never waits for a client.
+  // The deliveries of this solve run one after another on the sender, so events keep their order, a
+  // subscriber misses none and gets none twice, and a stalled client holds up only its own solve.
   private final Executor sender;
-  private final List<SseEmitter> subscribers = new ArrayList<>();
+  // Guarded by this: the last delivery queued and the progress that no delivery has taken yet.
+  private CompletableFuture<Void> deliveries = CompletableFuture.completedFuture(null);
+  private Event pending;
+  // A departed subscriber is removed at once, without waiting for the deliveries.
+  private final List<SseEmitter> subscribers = new CopyOnWriteArrayList<>();
+  // Confined to the deliveries.
   private Event progress;
   private Event outcome;
 
@@ -56,24 +66,33 @@ class Solve {
     return ended;
   }
 
-  void progress(Event event) {
-    sender.execute(() -> {
-      progress = event;
-      List.copyOf(subscribers).forEach(subscriber -> send(subscriber, event));
-    });
+  /** Replaces a progress still waiting to be delivered: only the latest one matters. */
+  synchronized void progress(Event event) {
+    boolean queued = pending != null;
+    pending = event;
+    if (!queued) {
+      deliver(() -> {
+        progress = takePending();
+        subscribers.forEach(subscriber -> send(subscriber, progress));
+      });
+    }
   }
 
   /** Sends the final event and completes the subscribers. */
-  void finish(Event event) {
-    sender.execute(() -> {
+  synchronized void finish(Event event) {
+    deliver(() -> {
       outcome = event;
-      List.copyOf(subscribers).forEach(this::sendOutcome);
+      subscribers.forEach(this::sendOutcome);
     });
   }
 
   /** Sends the latest progress, then the later events. */
-  void subscribe(SseEmitter subscriber) {
-    sender.execute(() -> {
+  synchronized void subscribe(SseEmitter subscriber) {
+    Runnable departed = () -> depart(subscriber);
+    subscriber.onCompletion(departed);
+    subscriber.onTimeout(departed);
+    subscriber.onError(error -> departed.run());
+    deliver(() -> {
       subscribers.add(subscriber);
       if (progress != null) {
         send(subscriber, progress);
@@ -82,6 +101,28 @@ class Solve {
         sendOutcome(subscriber);
       }
     });
+  }
+
+  private synchronized void depart(SseEmitter subscriber) {
+    subscribers.remove(subscriber);
+    // Again after a subscription still queued, which would add it back.
+    deliver(() -> subscribers.remove(subscriber));
+  }
+
+  private synchronized Event takePending() {
+    Event event = pending;
+    pending = null;
+    return event;
+  }
+
+  private synchronized void deliver(Runnable delivery) {
+    deliveries =
+        deliveries
+            .thenRunAsync(delivery, sender)
+            .exceptionally(error -> {
+              LOG.error("Delivering a solve event failed", error);
+              return null;
+            });
   }
 
   private void sendOutcome(SseEmitter subscriber) {
@@ -95,8 +136,8 @@ class Solve {
     try {
       subscriber.send(
           SseEmitter.event().name(event.name()).data(event.data(), MediaType.APPLICATION_JSON));
-    } catch (IOException | IllegalStateException e) {
-      // The subscriber left.
+    } catch (IOException | RuntimeException e) {
+      // The subscriber left or cannot be written to; the others still get the event.
       subscribers.remove(subscriber);
       subscriber.completeWithError(e);
     }
