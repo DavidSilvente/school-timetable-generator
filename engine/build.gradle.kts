@@ -5,10 +5,15 @@ import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 plugins { id("java-conventions") }
 
 dependencies {
+  implementation(libs.ortools.java)
+
   testImplementation(platform(libs.junit.bom))
   testImplementation("org.junit.jupiter:junit-jupiter")
   testImplementation(libs.assertj.core)
 }
+
+// OR-Tools loads its native library through System.loadLibrary (JEP 472).
+tasks.test { jvmArgs("--enable-native-access=ALL-UNNAMED") }
 
 val forbiddenGroups = listOf("org.springframework", "jakarta.persistence", "com.fasterxml.jackson", "tools.jackson")
 
