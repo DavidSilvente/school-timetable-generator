@@ -148,8 +148,9 @@ class VerifierPropertyTest {
       rooms.add(Room.of("R" + r, 10 + random.nextInt(60), pick(random, ROOM_TYPES)));
     }
 
-    // Rebuilt below with the real lists; used only for its Overlap rule.
-    Problem sets =
+    // A throwaway Problem holding only the Student sets, queried for the Overlap rule while
+    // choosing audiences; the Problem under test is built separately below.
+    Problem overlapOracle =
         new Problem(
             grid,
             List.of(),
@@ -175,7 +176,7 @@ class VerifierPropertyTest {
       int wanted = 1 + random.nextInt(2);
       for (StudentGroup set : shuffled(studentSets, random)) {
         if (attendedBy.size() < wanted
-            && attendedBy.stream().noneMatch(other -> sets.overlaps(other, set.id()))) {
+            && attendedBy.stream().noneMatch(other -> overlapOracle.overlaps(other, set.id()))) {
           attendedBy.add(set.id());
         }
       }

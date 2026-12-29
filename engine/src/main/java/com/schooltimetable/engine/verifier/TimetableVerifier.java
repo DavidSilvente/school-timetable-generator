@@ -253,6 +253,11 @@ public final class TimetableVerifier {
     }
   }
 
+  /**
+   * H9 (S5.7). A Block with a Session that is unassigned, assigned twice or does not fit is skipped
+   * on purpose: H4 or H10 already reports that Session, and comparing incomplete placements would
+   * report the same fault again.
+   */
   private void checkBlock(SimultaneousBlock block) {
     List<Session> sessions = new ArrayList<>();
     Set<List<Placement>> placements = new LinkedHashSet<>();
