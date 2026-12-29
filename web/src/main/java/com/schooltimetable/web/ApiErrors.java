@@ -1,5 +1,7 @@
 package com.schooltimetable.web;
 
+import com.schooltimetable.engine.validation.Finding;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
@@ -23,6 +25,17 @@ final class ApiErrors {
 
   static ErrorResponseException badRequest(String detail) {
     return error(HttpStatus.BAD_REQUEST, "Petición no válida", detail, null);
+  }
+
+  static ErrorResponseException unsolvable(List<Finding> findings) {
+    ErrorResponseException error =
+        error(
+            HttpStatus.UNPROCESSABLE_CONTENT,
+            "El problema no se puede resolver",
+            "Hay comprobaciones que fallan.",
+            null);
+    error.getBody().setProperty("findings", findings);
+    return error;
   }
 
   private static ErrorResponseException error(

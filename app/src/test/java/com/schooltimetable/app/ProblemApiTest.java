@@ -175,6 +175,34 @@ class ProblemApiTest extends ApiTest {
   }
 
   @Test
+  void aCleanProblemHasNoFindings() throws Exception {
+    HttpResponse<String> response = get("/api/problems/" + importProblem() + "/checks");
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    assertThat(tree(response)).isEqualTo(JSON.readTree("{\"findings\": []}"));
+  }
+
+  @Test
+  void aFailingCheckNamesItsEntitiesAndNumbers() throws Exception {
+    String id = tree(post("/api/problems", OVERLOADED_TEACHER)).get("id").asString();
+
+    HttpResponse<String> response = get("/api/problems/" + id + "/checks");
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    assertThat(tree(response))
+        .isEqualTo(JSON.readTree("{\"findings\": " + OVERLOAD_FINDINGS + "}"));
+  }
+
+  @Test
+  void checksOfAnUnknownProblemAreNotFound() throws Exception {
+    assertProblem(
+        get("/api/problems/00000000-0000-0000-0000-000000000000/checks"),
+        404,
+        "No encontrado",
+        "problema");
+  }
+
+  @Test
   void pinsOfAnUnknownProblemAreNotFound() throws Exception {
     String pin = "/api/problems/00000000-0000-0000-0000-000000000000/pins/L1/0";
 

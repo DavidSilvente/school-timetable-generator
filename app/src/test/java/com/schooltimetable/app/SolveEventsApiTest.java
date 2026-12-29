@@ -5,9 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.schooltimetable.engine.solver.SolveResult;
+import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
+import com.schooltimetable.engine.solver.diagnosis.Diagnoser;
+import com.schooltimetable.engine.solver.diagnosis.Diagnosis;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -18,6 +24,23 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class SolveEventsApiTest extends ApiTest {
 
   @MockitoBean private Solver solver;
+  @MockitoBean private Diagnoser diagnoser;
+
+  @Test
+  void anUndiagnosedInfeasibilityHasANullConflict() throws Exception {
+    when(solver.solve(any(), any()))
+        .thenReturn(SolveResult.without(SolveStatus.INFEASIBLE, Duration.ZERO));
+    when(diagnoser.diagnose(any(), any()))
+        .thenReturn(new Diagnosis(Diagnosis.Status.UNKNOWN, List.of(), false));
+
+    String solveId =
+        tree(post("/api/problems/" + importProblem() + "/solves", "{}")).get("solveId").asString();
+
+    assertThat(get("/api/solves/" + solveId + "/events").body())
+        .isEqualTo(
+            "event:finished\ndata: "
+                + "{\"status\":\"INFEASIBLE\",\"timetableId\":null,\"conflict\":null}\n\n");
+  }
 
   @Test
   void deliversFailedToEarlyAndLateSubscribers() throws Exception {
