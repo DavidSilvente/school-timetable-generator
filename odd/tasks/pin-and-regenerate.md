@@ -23,7 +23,7 @@ Non-goals: versioned edits, undo, pins on a timetable rather than the Problem, p
 ## Tasks
 
 - T1 S1: CI workflow. Route: inline. Risk: item 5 (CI), own commit. Commit: see `ci: run ./gradlew check` ✓ (YAML parses; action majors exist: checkout v7.0.1, setup-java v6.3.0, gradle/actions v6.5.0; first real run when the branch is pushed)
-- T2 S2: engine minimal-changes-first. Route: worker (parallel with T4).
+- T2 S2: engine minimal-changes-first. Route: worker (parallel with T4). Commit: `feat(engine): minimize changes first when regenerating` ✓ (RED 2 of 32 failed; GREEN `:engine:check` 194 tests, 0 failed; formalization §5 updated)
 - T3 S3, S4, S6 backend: pins and regenerations API, V2 migration. Route: worker after T2.
 - T4 S5, S6 frontend. Route: worker (parallel with T2), against S3/S4. Commit: `feat(frontend): pin sessions and regenerate from the grid` ✓ (RED 11 failed of 45; GREEN Vitest 45/45, lint, build)
 
@@ -33,3 +33,4 @@ Non-goals: versioned edits, undo, pins on a timetable rather than the Problem, p
 - L2 (user decision on FR-5): "Mínimos cambios primero (recomendado)" — regenerate moves only what is needed to resolve conflicts and respect pins; among those solutions it picks the best score; free improvement stays with "Generar".
 - L3 Decisions (agent): pins are part of the Problem document (they are solver input and survive regenerations); regeneration creates a new timetable linked by `basedOn`; minimal-changes-first is a two-phase CP-SAT solve, not a large S4 weight, so the reported objective keeps the Problem's weights.
 - L4 Worker decisions (T4), accepted: card and pin toggle are siblings in a `.slot` (no nested buttons); the solve form is shared by Generar and Regenerar (`SolveForm`); "1 sesión cambiada" in singular, no count when the changes weight is 0; after pin/unpin the page reloads timetable and Problem; the backend must answer DELETE with 204 and send `basedOn` in both GETs.
+- L5 Worker decisions (T2), accepted: phase 2 is hinted with the phase-1 solution; OPTIMAL only when both phases prove it; if phase 2 finds nothing in the remaining time the phase-1 solution is returned as FEASIBLE (untested: no deterministic trigger). Not measured: the phase split on the reference instance.
