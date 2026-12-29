@@ -8,7 +8,10 @@ import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.solver.BestSoFar;
+import com.schooltimetable.engine.solver.Cancellation;
 import com.schooltimetable.engine.solver.SolveOptions;
+import com.schooltimetable.engine.solver.SolveProgress;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
@@ -24,6 +27,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 /**
@@ -34,8 +38,18 @@ import java.util.stream.IntStream;
 public final class GreedySolver implements Solver {
 
   @Override
-  public SolveResult solve(Problem problem, SolveOptions options) {
-    return new Construction(problem, options.timeLimit()).run();
+  public SolveResult solve(
+      Problem problem,
+      SolveOptions options,
+      Consumer<SolveProgress> listener,
+      Cancellation cancellation) {
+    BestSoFar best = new BestSoFar(listener, cancellation);
+    if (cancellation.isCancelled()) {
+      return SolveResult.without(SolveStatus.UNKNOWN, best.elapsed());
+    }
+    SolveResult result = new Construction(problem, options.timeLimit(), cancellation).run();
+    result.timetable().ifPresent(t -> best.offer(0, result.objective().getAsLong(), () -> t));
+    return best.result(result);
   }
 
   /** Sessions that must share a start: one per Lesson of a Block, or a single Session. */
@@ -51,13 +65,15 @@ public final class GreedySolver implements Solver {
 
     private final Problem problem;
     private final Duration timeLimit;
+    private final Cancellation cancellation;
     private final long started = System.nanoTime();
     private final PartialTimetable timetable;
     private final List<Slot> slots;
 
-    Construction(Problem problem, Duration timeLimit) {
+    Construction(Problem problem, Duration timeLimit, Cancellation cancellation) {
       this.problem = problem;
       this.timeLimit = timeLimit;
+      this.cancellation = cancellation;
       this.timetable = new PartialTimetable(problem);
       this.slots =
           IntStream.range(0, problem.timeGrid().dayCount())
@@ -69,7 +85,7 @@ public final class GreedySolver implements Solver {
     }
 
     SolveResult run() {
-      if (!placeAll() || timedOut()) {
+      if (!placeAll() || stopped()) {
         return SolveResult.without(SolveStatus.UNKNOWN, elapsed());
       }
       Timetable result =
@@ -244,7 +260,7 @@ public final class GreedySolver implements Solver {
     private boolean placeBest(Together group) {
       Choice best = null;
       for (Slot start : group.fixedStart().map(List::of).orElse(slots)) {
-        if (timedOut()) {
+        if (stopped()) {
           return false;
         }
         Optional<Choice> choice = tryAt(group, start);
@@ -295,8 +311,8 @@ public final class GreedySolver implements Solver {
       return Duration.ofNanos(System.nanoTime() - started);
     }
 
-    private boolean timedOut() {
-      return elapsed().compareTo(timeLimit) > 0;
+    private boolean stopped() {
+      return cancellation.isCancelled() || elapsed().compareTo(timeLimit) > 0;
     }
   }
 }

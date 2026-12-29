@@ -2,10 +2,14 @@ package com.schooltimetable.engine.solver.cpsat;
 
 import com.google.ortools.Loader;
 import com.google.ortools.sat.CpSolver;
+import com.google.ortools.sat.CpSolverSolutionCallback;
 import com.google.ortools.sat.CpSolverStatus;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.solver.BestSoFar;
+import com.schooltimetable.engine.solver.Cancellation;
 import com.schooltimetable.engine.solver.SolveOptions;
+import com.schooltimetable.engine.solver.SolveProgress;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
@@ -13,6 +17,7 @@ import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.function.Consumer;
 
 /** The optimization mode of {@code docs/formalization.md} §2–§5 on CP-SAT (ADR-0001). */
 public final class CpSatSolver implements Solver {
@@ -22,109 +27,125 @@ public final class CpSatSolver implements Solver {
   }
 
   @Override
-  public SolveResult solve(Problem problem, SolveOptions options) {
-    long started = System.nanoTime();
-    SolveResult greedy = warmStart(problem, options);
+  public SolveResult solve(
+      Problem problem,
+      SolveOptions options,
+      Consumer<SolveProgress> listener,
+      Cancellation cancellation) {
+    BestSoFar best = new BestSoFar(listener, cancellation);
+    if (cancellation.isCancelled()) {
+      return SolveResult.without(SolveStatus.UNKNOWN, best.elapsed());
+    }
+    warmStart(problem, options, cancellation, best);
+    Optional<Timetable> greedy = best.timetable();
+    if (cancellation.isCancelled()) {
+      return best.result(SolveResult.without(SolveStatus.UNKNOWN, best.elapsed()));
+    }
     boolean changesFirst = options.minimizeChangesFirst() && problem.reference().isPresent();
-    TimetableModel model = new TimetableModel(problem, greedy.timetable(), changesFirst);
-    SolveResult result =
-        changesFirst ? solveChangesFirst(model, options, started) : solve(model, options, started);
-    return betterOf(result, greedy);
+    TimetableModel model = new TimetableModel(problem, greedy, changesFirst);
+    Search search = new Search(model, options, cancellation, best);
+    return best.result(changesFirst ? search.changesFirst() : search.once());
   }
 
-  /**
-   * Phase 1 minimizes the changed Sessions; phase 2 minimizes the weighted objective without
-   * exceeding that number. Both share the time limit, and the result is OPTIMAL only when both are.
-   */
-  private static SolveResult solveChangesFirst(
-      TimetableModel model, SolveOptions options, long started) {
-    model.minimizeChangesFirst();
-    CpSolver solver = solverFor(options, started);
-    SolveStatus fewest = run(solver, model);
-    if (!fewest.hasTimetable()) {
-      return SolveResult.without(fewest, elapsedSince(started));
-    }
-    Timetable found = model.timetable(solver);
-    long foundObjective = model.weightedObjective(solver);
+  /** The CP-SAT runs of one solve, which share its time limit and its best Timetable. */
+  private record Search(
+      TimetableModel model, SolveOptions options, Cancellation cancellation, BestSoFar best) {
 
-    model.minimizeObjectiveWithin(Math.round(solver.objectiveValue()), found);
-    SolveResult best = solve(model, options, started);
-    if (!best.status().hasTimetable()) {
-      // Phase 1 used up the time limit; its solution still stands.
-      return new SolveResult(
-          SolveStatus.FEASIBLE,
-          Optional.of(found),
-          OptionalLong.of(foundObjective),
-          best.elapsed());
+    /**
+     * Phase 1 minimizes the changed Sessions; phase 2 minimizes the weighted objective without
+     * exceeding that number. The result is OPTIMAL only when both are.
+     */
+    SolveResult changesFirst() {
+      model.minimizeChangesFirst();
+      CpSolver solver = solverFor(options, best);
+      SolveStatus fewest = run(solver, true);
+      if (!fewest.hasTimetable()) {
+        return SolveResult.without(fewest, best.elapsed());
+      }
+      if (cancellation.isCancelled()) {
+        return SolveResult.without(SolveStatus.UNKNOWN, best.elapsed());
+      }
+      model.minimizeObjectiveWithin(Math.round(solver.objectiveValue()), model.timetable(solver));
+      SolveResult second = once(true);
+      // Without a Timetable, phase 1 used up the time limit and its solution still stands.
+      return fewest == SolveStatus.OPTIMAL || !second.status().hasTimetable()
+          ? second
+          : new SolveResult(
+              SolveStatus.FEASIBLE, second.timetable(), second.objective(), second.elapsed());
     }
-    return fewest == SolveStatus.OPTIMAL
-        ? best
-        : new SolveResult(SolveStatus.FEASIBLE, best.timetable(), best.objective(), best.elapsed());
-  }
 
-  private static SolveResult solve(TimetableModel model, SolveOptions options, long started) {
-    CpSolver solver = solverFor(options, started);
-    SolveStatus status = run(solver, model);
-    Duration elapsed = elapsedSince(started);
-    return status.hasTimetable()
-        ? new SolveResult(
-            status,
-            Optional.of(model.timetable(solver)),
-            OptionalLong.of(Math.round(solver.objectiveValue())),
-            elapsed)
-        : SolveResult.without(status, elapsed);
+    SolveResult once() {
+      return once(false);
+    }
+
+    private SolveResult once(boolean changesFirst) {
+      CpSolver solver = solverFor(options, best);
+      SolveStatus status = run(solver, changesFirst);
+      Duration elapsed = best.elapsed();
+      return status.hasTimetable()
+          ? new SolveResult(
+              status,
+              Optional.of(model.timetable(solver)),
+              OptionalLong.of(Math.round(solver.objectiveValue())),
+              elapsed)
+          : SolveResult.without(status, elapsed);
+    }
+
+    private SolveStatus run(CpSolver solver, boolean changesFirst) {
+      CpSolverSolutionCallback onSolution =
+          new CpSolverSolutionCallback() {
+            @Override
+            public void onSolutionCallback() {
+              best.offer(
+                  changesFirst ? value(model.changedCount()) : 0,
+                  value(model.objective()),
+                  () -> model.timetable(this::booleanValue));
+            }
+          };
+      // stopSearch does nothing until the search exists, so a cancellation that arrives while it is
+      // being created is caught by its first log line.
+      solver.getParameters().setLogSearchProgress(true).setLogToStdout(false);
+      solver.setLogCallback(line -> {
+        if (cancellation.isCancelled()) {
+          solver.stopSearch();
+        }
+      });
+      CpSolverStatus cpStatus;
+      try (var _ = cancellation.onCancel(solver::stopSearch)) {
+        cpStatus = solver.solve(model.cpModel(), onSolution);
+      }
+      return switch (cpStatus) {
+        case OPTIMAL -> SolveStatus.OPTIMAL;
+        case FEASIBLE -> SolveStatus.FEASIBLE;
+        case INFEASIBLE -> SolveStatus.INFEASIBLE;
+        case UNKNOWN -> SolveStatus.UNKNOWN;
+        case MODEL_INVALID, UNRECOGNIZED ->
+            throw new IllegalStateException(
+                "CP-SAT " + cpStatus + ": " + model.cpModel().validate());
+      };
+    }
   }
 
   /** A CP-SAT solver limited to what is left of the time limit. */
-  private static CpSolver solverFor(SolveOptions options, long started) {
-    Duration remaining = options.timeLimit().minus(elapsedSince(started));
+  private static CpSolver solverFor(SolveOptions options, BestSoFar best) {
+    Duration remaining = options.timeLimit().minus(best.elapsed());
     CpSolver solver = new CpSolver();
     solver.getParameters().setMaxTimeInSeconds(Math.max(remaining.toNanos(), 0) / 1e9);
     return solver;
   }
 
-  private static SolveStatus run(CpSolver solver, TimetableModel model) {
-    CpSolverStatus cpStatus = solver.solve(model.cpModel());
-    return switch (cpStatus) {
-      case OPTIMAL -> SolveStatus.OPTIMAL;
-      case FEASIBLE -> SolveStatus.FEASIBLE;
-      case INFEASIBLE -> SolveStatus.INFEASIBLE;
-      case UNKNOWN -> SolveStatus.UNKNOWN;
-      case MODEL_INVALID, UNRECOGNIZED ->
-          throw new IllegalStateException("CP-SAT " + cpStatus + ": " + model.cpModel().validate());
-    };
-  }
-
-  private static Duration elapsedSince(long started) {
-    return Duration.ofNanos(System.nanoTime() - started);
-  }
-
-  /**
-   * CP-SAT may stop before adopting the hint (no solution at 1 s on the reference instance) or with
-   * a worse solution (spike benchmark), so the greedy timetable is returned when it is better. An
-   * INFEASIBLE proof is kept: it would contradict the greedy timetable and must surface.
-   */
-  private static SolveResult betterOf(SolveResult cpSat, SolveResult greedy) {
-    if (!greedy.status().hasTimetable() || cpSat.status() == SolveStatus.INFEASIBLE) {
-      return cpSat;
-    }
-    if (cpSat.status().hasTimetable()
-        && cpSat.objective().getAsLong() <= greedy.objective().getAsLong()) {
-      return cpSat;
-    }
-    return new SolveResult(
-        SolveStatus.FEASIBLE, greedy.timetable(), greedy.objective(), cpSat.elapsed());
-  }
-
   /**
    * Without a Reference timetable, CP-SAT's first solutions are worse than the greedy baseline
    * (docs/spike-report.md, criterion 2), so the greedy timetable seeds the search. It takes well
-   * under a second and counts against the time limit.
+   * under a second and counts against the time limit. CP-SAT may also stop before adopting the hint
+   * or with a worse solution, so the greedy timetable stays the best until it is improved.
    */
-  private static SolveResult warmStart(Problem problem, SolveOptions options) {
+  private static void warmStart(
+      Problem problem, SolveOptions options, Cancellation cancellation, BestSoFar best) {
     if (problem.reference().isPresent()) {
-      return SolveResult.without(SolveStatus.UNKNOWN, Duration.ZERO);
+      return;
     }
-    return new GreedySolver().solve(problem, options);
+    SolveResult greedy = new GreedySolver().solve(problem, options, progress -> {}, cancellation);
+    greedy.timetable().ifPresent(t -> best.offer(0, greedy.objective().getAsLong(), () -> t));
   }
 }
