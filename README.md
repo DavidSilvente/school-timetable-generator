@@ -3,7 +3,61 @@
 Academic planning platform that generates, optimizes, edits and explains school
 timetables with a constraint solver (Google OR-Tools CP-SAT).
 
-Status: **engine spike done**. Engine module with domain model, verifier and CP-SAT solver; no app yet.
+Status: **walking skeleton in progress**. A web app imports a problem, generates a timetable, shows it as a grid, lets you move Sessions and verifies the result. There is no authentication.
+
+## Run
+
+With Docker Compose (PostgreSQL and the app, on <http://localhost:8080>, reachable from this machine only):
+
+```sh
+docker compose up --build -d
+docker compose down      # add -v to delete the data too
+```
+
+## Demo
+
+1. Open <http://localhost:8080> and import [`samples/ies-pequeno.json`](samples/ies-pequeno.json), a synthetic school with 6 class groups and 10 teachers.
+2. Open the problem and press "Generar horario" (time limit 10 s by default).
+3. Browse the grid by Grupo, Profesor or Aula.
+4. Drag a Session to another cell: the conflicts and score panels are recomputed.
+
+## Development
+
+Needs JDK 25, Docker (the tests use Testcontainers) and, for the Vite dev server, Node 24.15 or later. The Gradle build downloads its own Node.
+
+```sh
+./gradlew check          # formatting, Error Prone, framework-free check, Java and frontend tests and lint
+```
+
+To run without rebuilding the image:
+
+```sh
+docker run --rm -d --name timetable-db -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_DB=timetable -e POSTGRES_USER=timetable -e POSTGRES_PASSWORD=timetable postgres:18
+
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/timetable \
+SPRING_DATASOURCE_USERNAME=timetable SPRING_DATASOURCE_PASSWORD=timetable \
+./gradlew :app:bootRun
+
+# in another terminal; the dev server proxies /api to port 8080
+cd frontend && npm ci && npm run dev
+```
+
+The sample is generated from the engine's synthetic instances (small size, seed 1):
+
+```sh
+WRITE_SAMPLE=true ./gradlew :engine:test --tests '*SampleExportTest' --rerun
+```
+
+## Modules
+
+| Path | Content |
+| --- | --- |
+| `engine` | Domain model, verifier and solvers; plain Java, no framework |
+| `persistence` | JPA entities, repositories and Flyway schema (PostgreSQL) |
+| `web` | REST API under `/api` and solve events over SSE |
+| `app` | Spring Boot application and wiring; its jar serves the SPA |
+| `frontend` | React + TypeScript + Vite SPA |
 
 ## Documents
 
@@ -20,7 +74,7 @@ Status: **engine spike done**. Engine module with domain model, verifier and CP-
 2. PRD — in progress
 3. Domain model + CP-SAT formalization, with the independent verifier as executable specification — done
 4. Engine spike against the acceptance criteria in ADR-0001 — done ([report](docs/spike-report.md))
-5. Walking skeleton: import → generate → view grid → move → verify
+5. Walking skeleton: import → generate → view grid → move → verify — in progress
 6. MVP iterations
 
 ADRs are written when each decision is made, not as a separate phase.

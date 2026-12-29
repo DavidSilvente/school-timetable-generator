@@ -83,6 +83,7 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         cards={cards}
         lanes={lanes}
         conflicts={conflicts}
+        showStudentSets={view !== 'group'}
         onMove={(card, target) => void move(card, target)}
       />
       <div className="panels">

@@ -74,6 +74,25 @@ it('switches view and entity', async () => {
   render(<TimetablePage timetableId="tt1" />);
   fireEvent.change(await screen.findByLabelText('Vista'), { target: { value: 'room' } });
 
-  expect(screen.getByRole('button', { name: 'Biología, Luis, Laboratorio 1, Lunes 1ª' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Biología, 1º ESO B, Luis, Laboratorio 1, Lunes 1ª' })).toBeDefined();
   expect(screen.queryByRole('button', { name: /^Matemáticas/ })).toBeNull();
+});
+
+it('shows the Group on the cards of the Teacher and Room views only', async () => {
+  fakeFetch({
+    'GET /api/timetables/tt1': { body: timetable },
+    'GET /api/problems/p1': { body: { id: 'p1', name: 'IES Ejemplo', document } },
+  });
+  render(<TimetablePage timetableId="tt1" />);
+  const groupCard = await screen.findByRole('button', { name: 'Matemáticas, Ana, Lunes 1ª' });
+  expect(within(groupCard).queryByText('1º ESO A')).toBeNull();
+
+  const view = screen.getByLabelText('Vista');
+  fireEvent.change(view, { target: { value: 'teacher' } });
+  const teacherCard = screen.getByRole('button', { name: 'Francés, 1º A Francés, Ana, Lunes 2ª' });
+  expect(within(teacherCard).getByText('1º A Francés')).toBeDefined();
+
+  fireEvent.change(view, { target: { value: 'room' } });
+  const roomCard = screen.getByRole('button', { name: /^Biología/ });
+  expect(within(roomCard).getByText('1º ESO B')).toBeDefined();
 });

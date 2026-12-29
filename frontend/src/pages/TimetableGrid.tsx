@@ -7,10 +7,11 @@ interface Props {
   cards: Card[];
   lanes: number[];
   conflicts: Set<string>;
+  showStudentSets: boolean;
   onMove: (card: Card, target: SlotRef) => void;
 }
 
-export function TimetableGrid({ grid, cards, lanes, conflicts, onMove }: Props) {
+export function TimetableGrid({ grid, cards, lanes, conflicts, showStudentSets, onMove }: Props) {
   const dragged = useRef<SessionRef>(undefined);
   const [dragging, setDragging] = useState(false);
   const rows = gridRows(grid);
@@ -73,7 +74,15 @@ export function TimetableGrid({ grid, cards, lanes, conflicts, onMove }: Props) 
       {cards.map((card) => {
         const conflict = conflicts.has(sessionKey(card));
         const when = `${grid.days[card.day] ?? ''} ${grid.periods[card.period]?.label ?? ''}`;
-        const label = [card.subject, card.teachers.join(', '), card.room, when, conflict ? 'con conflicto' : null];
+        const studentSets = showStudentSets ? card.studentSets.join(', ') : null;
+        const label = [
+          card.subject,
+          studentSets,
+          card.teachers.join(', '),
+          card.room,
+          when,
+          conflict ? 'con conflicto' : null,
+        ];
         return (
           <button
             type="button"
@@ -97,6 +106,7 @@ export function TimetableGrid({ grid, cards, lanes, conflicts, onMove }: Props) 
             onDragEnd={endDrag}
           >
             <strong>{card.subject}</strong>
+            {studentSets && <span>{studentSets}</span>}
             <span>{card.teachers.join(', ')}</span>
             {card.room && <span>{card.room}</span>}
           </button>
