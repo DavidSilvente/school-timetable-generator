@@ -8,6 +8,7 @@ interface Props {
   lanes: number[];
   conflicts: Set<string>;
   pinned: Set<string>;
+  highlighted: Set<string>;
   showStudentSets: boolean;
   readOnly: boolean;
   onMove: (card: Card, target: SlotRef) => void;
@@ -20,6 +21,7 @@ export function TimetableGrid({
   lanes,
   conflicts,
   pinned,
+  highlighted,
   showStudentSets,
   readOnly,
   onMove,
@@ -110,7 +112,14 @@ export function TimetableGrid({
           >
             <button
               type="button"
-              className={['card', conflict && 'conflict', isPinned && 'pinned'].filter(Boolean).join(' ')}
+              className={[
+                'card',
+                conflict && 'conflict',
+                isPinned && 'pinned',
+                highlighted.has(sessionKey(card)) && 'highlight',
+              ]
+                .filter(Boolean)
+                .join(' ')}
               aria-label={label.filter(Boolean).join(', ')}
               draggable={!readOnly && !isPinned}
               onDragStart={(event) => {

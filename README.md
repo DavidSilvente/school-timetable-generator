@@ -3,7 +3,7 @@
 Academic planning platform that generates, optimizes, edits and explains school
 timetables with a constraint solver (Google OR-Tools CP-SAT).
 
-Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API).
+Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API). The score panel breaks the penalty down by constraint, entity and day, and highlights the sessions that cause each one (FR-11).
 
 ## Run
 

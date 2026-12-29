@@ -39,6 +39,7 @@ public final class TimetableVerifier {
   private final Map<Slot, List<Session>> occupants = new TreeMap<>();
 
   private final List<SoftPenalty> penalties = new ArrayList<>();
+  private final Map<SoftPenalty, List<SessionId>> causes = new HashMap<>();
 
   private TimetableVerifier(Problem problem) {
     this.problem = problem;
@@ -59,7 +60,7 @@ public final class TimetableVerifier {
     scoreSpread();
     scoreUndesiredSlots();
     scoreChanges();
-    return new VerificationReport(violations, new SoftScore(penalties));
+    return new VerificationReport(violations, new SoftScore(penalties, causes));
   }
 
   private void readAssignments(Timetable timetable) {
@@ -300,9 +301,12 @@ public final class TimetableVerifier {
   /** Gaps of a Day by the span formula: last busy − first busy + 1 − busy Periods. */
   private void addGaps(EntityKind kind, String id, Predicate<Session> involves) {
     Map<Integer, List<Integer>> busy = new TreeMap<>();
+    Map<Integer, List<Session>> attended = new TreeMap<>();
     occupants.forEach((slot, sessions) -> {
-      if (sessions.stream().anyMatch(involves)) {
+      List<Session> own = sessions.stream().filter(involves).toList();
+      if (!own.isEmpty()) {
         busy.computeIfAbsent(slot.day(), d -> new ArrayList<>()).add(slot.period());
+        attended.computeIfAbsent(slot.day(), d -> new ArrayList<>()).addAll(own);
       }
     });
     // Slots are iterated in order, so each Day's Periods are ascending.
@@ -312,15 +316,18 @@ public final class TimetableVerifier {
             kind,
             id,
             Optional.of(day),
-            periods.get(periods.size() - 1) - periods.get(0) + 1 - periods.size()));
+            periods.get(periods.size() - 1) - periods.get(0) + 1 - periods.size(),
+            attended.get(day)));
   }
 
   private void scoreSpread() {
     for (Lesson lesson : problem.lessons()) {
-      Map<Integer, Integer> perDay = new TreeMap<>();
+      Map<Integer, List<Session>> perDay = new TreeMap<>();
       for (Session session : lesson.sessions()) {
         if (fits(session)) {
-          perDay.merge(assigned.get(session.id()).start().day(), 1, Integer::sum);
+          perDay
+              .computeIfAbsent(assigned.get(session.id()).start().day(), d -> new ArrayList<>())
+              .add(session);
         }
       }
       perDay.forEach((day, sessions) ->
@@ -329,17 +336,21 @@ public final class TimetableVerifier {
               EntityKind.LESSON,
               lesson.id(),
               Optional.of(day),
-              sessions - 1));
+              sessions.size() - 1,
+              sessions));
     }
   }
 
   private void scoreUndesiredSlots() {
     for (Teacher teacher : problem.teachers()) {
       Map<Integer, Integer> perDay = new TreeMap<>();
+      Map<Integer, List<Session>> taught = new TreeMap<>();
       occupants.forEach((slot, sessions) -> {
-        if (teacher.undesired().contains(slot)
-            && sessions.stream().anyMatch(s -> s.lesson().teacherIds().contains(teacher.id()))) {
+        List<Session> own =
+            sessions.stream().filter(s -> s.lesson().teacherIds().contains(teacher.id())).toList();
+        if (teacher.undesired().contains(slot) && !own.isEmpty()) {
           perDay.merge(slot.day(), 1, Integer::sum);
+          taught.computeIfAbsent(slot.day(), d -> new ArrayList<>()).addAll(own);
         }
       });
       perDay.forEach((day, periods) ->
@@ -348,7 +359,8 @@ public final class TimetableVerifier {
               EntityKind.TEACHER,
               teacher.id(),
               Optional.of(day),
-              periods));
+              periods,
+              taught.get(day)));
     }
   }
 
@@ -366,7 +378,8 @@ public final class TimetableVerifier {
             EntityKind.SESSION,
             session.id().toString(),
             Optional.empty(),
-            1);
+            1,
+            List.of(session));
       }
     }
   }
@@ -382,11 +395,19 @@ public final class TimetableVerifier {
   }
 
   private void addPenalty(
-      SoftConstraint constraint, EntityKind kind, String id, Optional<Integer> day, int count) {
+      SoftConstraint constraint,
+      EntityKind kind,
+      String id,
+      Optional<Integer> day,
+      int count,
+      List<Session> sessions) {
     int weight = weight(constraint);
     if (count > 0 && weight > 0) {
-      penalties.add(
-          new SoftPenalty(constraint, kind, id, day, count, Math.multiplyFull(weight, count)));
+      SoftPenalty penalty =
+          new SoftPenalty(constraint, kind, id, day, count, Math.multiplyFull(weight, count));
+      penalties.add(penalty);
+      // A Session occupying several Periods of the Day is listed once.
+      causes.put(penalty, ids(sessions).stream().distinct().sorted().toList());
     }
   }
 

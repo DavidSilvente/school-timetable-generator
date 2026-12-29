@@ -119,6 +119,12 @@ input[type='number'] {
   background: #fbeae9;
 }
 
+/* An outline, so that a conflicting card keeps its own border and background. */
+.card.highlight {
+  outline: 3px solid #b56a00;
+  box-shadow: 0 0 0 6px #ffd98a;
+}
+
 /* While dragging, drops must reach the cell under a card. */
 .grid.dragging .slot {
   pointer-events: none;
@@ -132,4 +138,30 @@ input[type='number'] {
 
 .panels section {
   flex: 1 1 20rem;
+}
+
+.score {
+  padding-left: 0;
+  list-style: none;
+}
+
+.score ul {
+  padding-left: 1.25rem;
+  list-style: none;
+}
+
+.score button {
+  margin: 0.1rem 0;
+  padding: 0.15rem 0.3rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.score button[aria-pressed='true'] {
+  background: #ffd98a;
 }

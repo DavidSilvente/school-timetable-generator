@@ -12,8 +12,8 @@ import { nameOf } from './timetable';
 
 export const softLabels: Record<SoftConstraint, string> = {
   GAPS: 'Huecos',
-  SPREAD: 'Sesiones de una materia en el mismo día',
-  UNDESIRED_SLOTS: 'Franjas no deseadas',
+  SPREAD: 'Sesiones repetidas en el día',
+  UNDESIRED_SLOTS: 'Periodos no deseados',
   CHANGES: 'Cambios respecto al horario de referencia',
 };
 
@@ -33,7 +33,7 @@ const hardLabels: Record<HardConstraint, string> = {
 export const slotName = (document: ProblemDocument, slot: SlotRef) =>
   `${document.grid.days[slot.day] ?? ''} ${document.grid.periods[slot.period]?.label ?? ''}`;
 
-function lessonName(document: ProblemDocument, lessonId: string): string {
+export function lessonName(document: ProblemDocument, lessonId: string): string {
   const lesson = document.lessons.find((l) => l.id === lessonId);
   if (!lesson) return lessonId;
   const sets = lesson.studentSetIds.map((id) => nameOf(document.studentSets, id));
@@ -73,7 +73,7 @@ const list = new Intl.ListFormat('es-ES');
 
 const count = (n: number | null, one: string, many: string) => `${n ?? '?'} ${n === 1 ? one : many}`;
 
-const pinName = (document: ProblemDocument, session: SessionRef) =>
+export const pinName = (document: ProblemDocument, session: SessionRef) =>
   `${lessonName(document, session.lessonId)}, sesión ${session.index + 1}`;
 
 // A cohort is a Class group and the Subgroups its students attend.
