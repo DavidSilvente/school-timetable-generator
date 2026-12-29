@@ -29,7 +29,8 @@ class Solve {
   // Guarded by this: when the final event was decided, null until then.
   private Instant finishedAt;
   private final Clock clock;
-  // Set before the solve is shared: its place in the executor's queue.
+  // Guarded by this: its place in the executor's queue. Cleared once it is taken up or cancelled,
+  // because it holds the Problem.
   private Runnable task;
 
   // The deliveries of this solve run one after another on the sender, so events keep their order, a
@@ -53,12 +54,15 @@ class Solve {
     this.clock = clock;
   }
 
-  void queuedAs(Runnable task) {
+  synchronized void queuedAs(Runnable task) {
     this.task = task;
   }
 
-  Runnable task() {
-    return task;
+  /** The queued task, which the solve no longer holds afterwards. */
+  synchronized Runnable takeTask() {
+    Runnable taken = task;
+    task = null;
+    return taken;
   }
 
   /** Whether the solve ended at or before the given instant. */
@@ -73,6 +77,9 @@ class Solve {
   /** Whether the solver should run: not for a solve cancelled while queued. */
   synchronized boolean start() {
     started = !ended;
+    if (started) {
+      task = null;
+    }
     return started;
   }
 

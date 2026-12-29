@@ -17,7 +17,12 @@ import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
@@ -28,10 +33,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -90,6 +97,53 @@ class RequestLimitsApiTest extends ApiTest {
   @Test
   void answersASenderOfAVeryLargeBody() throws Exception {
     assertTooLarge(importBody(BodyPublishers.ofByteArray(document(LIMIT * 8))));
+  }
+
+  @Test
+  void stopsReadingAnEndlessBodyAndClosesTheConnection() throws Exception {
+    long megabyte = 1024 * 1024;
+    AtomicLong sent = new AtomicLong();
+    try (Socket socket = new Socket("localhost", request("/").build().uri().getPort())) {
+      socket.setSoTimeout(20_000);
+      OutputStream out = socket.getOutputStream();
+      out.write(
+          """
+          POST /api/problems HTTP/1.1
+          Host: localhost
+          Content-Type: application/json
+          Content-Length: 100000000000
+
+          """
+              .replace("\n", "\r\n")
+              .getBytes(StandardCharsets.US_ASCII));
+      // Its own thread: a write has no timeout, closing the socket is what ends a blocked one.
+      Thread sender =
+          Thread.ofVirtual()
+              .start(() -> {
+                byte[] chunk = new byte[64 * 1024];
+                try {
+                  while (sent.get() < 128 * megabyte) {
+                    out.write(chunk);
+                    sent.addAndGet(chunk.length);
+                  }
+                } catch (IOException e) {
+                  // The server closed the connection.
+                }
+              });
+      BufferedReader in =
+          new BufferedReader(
+              new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+      List<String> head = new ArrayList<>();
+      for (String line = in.readLine(); line != null && !line.isEmpty(); line = in.readLine()) {
+        head.add(line.toLowerCase(Locale.ROOT));
+      }
+
+      assertThat(head).first().asString().startsWith("http/1.1 413");
+      assertThat(head).contains("connection: close");
+      assertThat(sender.join(Duration.ofSeconds(20))).isTrue();
+    }
+    // 64 MB read before the answer; beyond that only what Tomcat and the socket buffers take.
+    assertThat(sent.get()).isBetween(64 * megabyte, 80 * megabyte);
   }
 
   @Test

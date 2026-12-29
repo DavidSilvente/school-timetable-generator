@@ -129,7 +129,7 @@ class SolveService {
   void cancel(Solve solve) {
     if (solve.cancel()) {
       // Frees its place in the queue, and its Problem, without waiting for the running solve.
-      executor.remove(solve.task());
+      executor.remove(solve.takeTask());
       solve.finish(finished(new Finished(SolveStatus.UNKNOWN, null, null, true)));
     }
   }
