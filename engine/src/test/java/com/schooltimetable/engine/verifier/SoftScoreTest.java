@@ -60,10 +60,10 @@ class SoftScoreTest {
   }
 
   @Test
-  void namesTheConstraintsS1ToS4() {
+  void namesTheConstraintsS1ToS6() {
     assertThat(SoftConstraint.values())
         .extracting(SoftConstraint::code)
-        .containsExactly("S1", "S2", "S3", "S4");
+        .containsExactly("S1", "S2", "S3", "S4", "S5", "S6");
   }
 
   // S1

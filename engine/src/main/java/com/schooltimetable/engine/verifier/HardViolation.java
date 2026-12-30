@@ -27,6 +27,8 @@ import java.util.Optional;
  *       Timetable)
  *   <tr><td>H9 Block<td>the Block<td>empty
  *   <tr><td>H10 Session fit<td>none<td>the assigned start
+ *   <tr><td>H11 Teacher max Days<td>the Teacher<td>empty
+ *   <tr><td>H12 Teacher max Periods<td>the Teacher<td>the first busy Slot above the maximum
  * </table>
  */
 public record HardViolation(

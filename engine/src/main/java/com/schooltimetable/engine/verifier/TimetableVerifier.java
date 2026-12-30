@@ -10,6 +10,7 @@ import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +26,7 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 
-/** Evaluates a Timetable against H1–H10 and S1–S4 by counting, independent of any solver. */
+/** Evaluates a Timetable against H1–H12 and S1–S6 by counting, independent of any solver. */
 public final class TimetableVerifier {
 
   private final Problem problem;
@@ -61,6 +62,7 @@ public final class TimetableVerifier {
     scoreSpread();
     scoreUndesiredSlots();
     scoreChanges();
+    problem.teachers().forEach(this::checkLimits);
     return new VerificationReport(violations, new SoftScore(penalties, causes));
   }
 
@@ -413,6 +415,87 @@ public final class TimetableVerifier {
     return otherRoom || !before.start().equals(now.start());
   }
 
+  /** H11, H12, S5 and S6: the busy Days of a Teacher and the busy Periods of each. */
+  private void checkLimits(Teacher teacher) {
+    if (teacher.limits().isEmpty()) {
+      return;
+    }
+    // Slots are iterated in order, so each Day's are ascending; a clash fills a Slot once.
+    Map<Integer, List<Slot>> busy = new TreeMap<>();
+    Map<Integer, List<Session>> taught = new TreeMap<>();
+    occupants.forEach((slot, sessions) -> {
+      List<Session> own =
+          sessions.stream().filter(s -> s.lesson().teacherIds().contains(teacher.id())).toList();
+      if (!own.isEmpty()) {
+        busy.computeIfAbsent(slot.day(), d -> new ArrayList<>()).add(slot);
+        taught.computeIfAbsent(slot.day(), d -> new ArrayList<>()).addAll(own);
+      }
+    });
+    for (TeacherLimit limit : teacher.limits()) {
+      switch (limit.kind()) {
+        case DAYS -> checkDays(teacher.id(), limit, busy.size(), taught);
+        case PERIODS_PER_DAY ->
+            busy.forEach((day, slots) -> checkPeriods(teacher.id(), limit, slots, taught.get(day)));
+      }
+    }
+  }
+
+  private void checkDays(
+      String teacherId, TeacherLimit limit, int days, Map<Integer, List<Session>> taught) {
+    int excess = limit.excess(days);
+    if (excess == 0) {
+      return;
+    }
+    List<Session> sessions = taught.values().stream().flatMap(List::stream).toList();
+    if (limit.isHard()) {
+      violations.add(
+          new HardViolation(
+              HardConstraint.TEACHER_MAX_DAYS,
+              ids(sessions).stream().distinct().toList(),
+              List.of(teacherId),
+              Optional.empty()));
+    } else {
+      addExcess(
+          SoftConstraint.TEACHER_MAX_DAYS, teacherId, Optional.empty(), excess, limit, sessions);
+    }
+  }
+
+  private void checkPeriods(
+      String teacherId, TeacherLimit limit, List<Slot> slots, List<Session> sessions) {
+    int excess = limit.excess(slots.size());
+    if (excess == 0) {
+      return;
+    }
+    if (limit.isHard()) {
+      violations.add(
+          new HardViolation(
+              HardConstraint.TEACHER_MAX_PERIODS,
+              ids(sessions).stream().distinct().toList(),
+              List.of(teacherId),
+              Optional.of(slots.get(limit.maximum()))));
+    } else {
+      addExcess(
+          SoftConstraint.TEACHER_MAX_PERIODS,
+          teacherId,
+          Optional.of(slots.get(0).day()),
+          excess,
+          limit,
+          sessions);
+    }
+  }
+
+  private void addExcess(
+      SoftConstraint constraint,
+      String teacherId,
+      Optional<Integer> day,
+      int excess,
+      TeacherLimit limit,
+      List<Session> sessions) {
+    long cost = Math.multiplyFull(limit.weight().getAsInt(), excess);
+    addPenalty(
+        new SoftPenalty(constraint, EntityKind.TEACHER, teacherId, day, excess, cost), sessions);
+  }
+
   private void addPenalty(
       SoftConstraint constraint,
       EntityKind kind,
@@ -440,6 +523,9 @@ public final class TimetableVerifier {
       case SPREAD -> problem.weights().spread();
       case UNDESIRED_SLOTS -> problem.weights().undesiredSlots();
       case CHANGES -> problem.weights().changes();
+      // A Teacher limit carries its own weight.
+      case TEACHER_MAX_DAYS, TEACHER_MAX_PERIODS ->
+          throw new IllegalArgumentException("No Soft weight: " + constraint);
     };
   }
 
