@@ -56,23 +56,24 @@ class XhsttRunTest {
     run("greedy", new GreedySolver(), instance, imported);
     for (int i = 1; i <= 3; i++) {
       Optional<Costs> costs = run("CP-SAT run " + i, new CpSatSolver(), instance, imported);
-      // 33 is the duration of the events whose PISTA is left open. How many the post-solve fills
-      // depends on the times of the solution found, as the PISTA role is not in the model.
       assertThat(costs).isPresent();
-      assertThat(costs.get().withoutPostSolve().infeasibility()).isEqualTo(33);
-      assertThat(costs.get().withPostSolve().infeasibility()).isLessThan(33);
+      assertThat(costs.get().cost().infeasibility()).isZero();
       // last-hour reaches 0 only if CP-SAT proves optimality within the limit.
       assertThat(costs.get().status()).isEqualTo(SolveStatus.OPTIMAL);
-      assertThat(lastHourCost(costs.get().withoutPostSolve())).isZero();
+      assertThat(lastHourCost(costs.get().cost())).isZero();
     }
   }
 
   private static void assertMapping(XhsttInstance instance, XhsttImport imported) {
-    assertThat(imported.problem().lessons()).hasSize(227);
-    assertThat(imported.problem().sessions()).hasSize(443);
-    assertThat(imported.problem().teachers()).hasSize(70);
+    assertThat(imported.problem().lessons()).hasSize(231);
+    assertThat(imported.problem().sessions()).hasSize(445);
+    assertThat(imported.problem().teachers()).hasSize(68);
     assertThat(imported.problem().studentSets()).hasSize(22);
-    assertThat(imported.problem().rooms()).extracting(Room::id).containsExactly("GIM1", "GIM2");
+    assertThat(imported.problem().rooms())
+        .extracting(Room::id)
+        .containsExactly("GIM1", "GIM2", "PISTA1", "PISTA2");
+    // PISTA1 and PISTA2 are unavailable at three times each.
+    assertThat(imported.problem().pins()).hasSize(6);
     // The hard SpreadEvents is S2: the only weight set, and not among the dropped.
     assertThat(imported.problem().studentSets())
         .filteredOn(group -> !group.undesiredSets().isEmpty())
@@ -91,8 +92,6 @@ class XhsttRunTest {
             XhsttImport.Dropped::required,
             XhsttImport.Dropped::points)
         .containsExactly(
-            tuple("AssignResources_PISTA", "AssignResourceConstraint", true, 17),
-            tuple("PreferredResourcesPISTA", "PreferResourcesConstraint", true, 17),
             tuple("SpreadEvents_links", "SpreadEventsConstraint", false, 75),
             tuple("SpreadEvents_MWF_100", "SpreadEventsConstraint", false, 12),
             tuple("SpreadEvents_MWF_95", "SpreadEventsConstraint", false, 45),
@@ -110,7 +109,7 @@ class XhsttRunTest {
             tuple("ClusterBusyTimes_308", "ClusterBusyTimesConstraint", false, 1),
             tuple("LimitBusyTimes_310", "LimitBusyTimesConstraint", false, 66));
     assertThat(imported.dropped().stream().mapToInt(XhsttImport.Dropped::points).sum())
-        .isEqualTo(369);
+        .isEqualTo(335);
   }
 
   private static long lastHourCost(XhsttCost cost) {
@@ -120,7 +119,7 @@ class XhsttRunTest {
         .sum();
   }
 
-  private record Costs(SolveStatus status, XhsttCost withoutPostSolve, XhsttCost withPostSolve) {}
+  private record Costs(SolveStatus status, XhsttCost cost) {}
 
   private static Optional<Costs> run(
       String name, Solver solver, XhsttInstance instance, XhsttImport imported)
@@ -138,27 +137,12 @@ class XhsttRunTest {
     assertThat(report.violations()).isEmpty();
     assertThat(result.objective().getAsLong()).isEqualTo(report.softScore().total());
     System.out.println("our objective " + report.softScore().total());
-    XhsttSolution solution = imported.solution(timetable);
-    XhsttCost withoutPostSolve = XhsttEvaluator.evaluate(instance, solution);
-    print("without post-solve", withoutPostSolve);
+    XhsttCost cost = XhsttEvaluator.evaluate(instance, imported.solution(timetable));
+    print("XHSTT", cost);
     // last-hour is the only Undesired slots of the instance, so S3 is its XHSTT cost.
-    assertThat(lastHourCost(withoutPostSolve))
+    assertThat(lastHourCost(cost))
         .isEqualTo(report.softScore().total(SoftConstraint.UNDESIRED_SLOTS));
-    XhsttSolution completed = imported.assignDroppedRoles(solution);
-    XhsttCost withPostSolve = XhsttEvaluator.evaluate(instance, completed);
-    print("with post-solve", withPostSolve);
-    completed.events().stream()
-        .filter(part -> isOpen(instance, part))
-        .forEach(part -> System.out.printf("  left open: %s at %s%n", part.event(), part.time()));
-    return Optional.of(new Costs(result.status(), withoutPostSolve, withPostSolve));
-  }
-
-  private static boolean isOpen(XhsttInstance instance, XhsttSolution.SolutionEvent part) {
-    long roles =
-        instance.events().get(part.event()).resources().stream()
-            .filter(slot -> slot.resource() == null)
-            .count();
-    return part.resources().size() < roles;
+    return Optional.of(new Costs(result.status(), cost));
   }
 
   private static void print(String label, XhsttCost cost) {

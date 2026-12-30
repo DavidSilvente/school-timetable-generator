@@ -6,10 +6,10 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Lesson;
+import com.schooltimetable.engine.model.Pin;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.SessionId;
-import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
 import com.schooltimetable.engine.model.StudentGroup;
@@ -259,22 +259,34 @@ class XhsttImportTest {
   }
 
   @Test
-  void keepsTheRoomRoleWithFewerUnavailableTimesAndDropsTheOther() {
+  void requiresARoomForEveryOpenRole() {
     XhsttImport imported = XhsttImport.of(instance(twoRoomEvents(), roomConstraints()));
 
     assertThat(imported.problem().rooms())
         .extracting(Room::id, Room::type)
-        .containsExactly(tuple("G1", "Gym"), tuple("G2", "Gym"));
+        .containsExactly(tuple("P1", "Pista"), tuple("G1", "Gym"), tuple("G2", "Gym"));
     assertThat(imported.problem().lessons())
-        .extracting(Lesson::roomType)
-        .containsExactly(Optional.of("Gym"), Optional.of("Gym"));
+        .filteredOn(lesson -> ALL.contains(lesson.id()))
+        .extracting(Lesson::roomTypes)
+        .containsExactly(List.of("Pista", "Gym"), List.of("Pista", "Gym"));
     assertThat(imported.dropped())
         .extracting(XhsttImport.Dropped::constraint, XhsttImport.Dropped::points)
-        .containsExactly(tuple("pista", 2), tuple("pistas", 2), tuple("first", 2));
+        .containsExactly(tuple("first", 2));
   }
 
   @Test
-  void holdsPreassignedRoomsSoThatNoOtherEventTakesThem() {
+  void closesAnUnavailableRoomWithAPinnedLesson() {
+    XhsttImport imported = XhsttImport.of(instance(twoRoomEvents(), roomConstraints()));
+
+    Lesson closure = imported.problem().lesson("closed~P1~Mon1").orElseThrow();
+    assertThat(closure.roomTypes()).containsExactly("Pista");
+    assertThat(imported.problem().pins())
+        .containsExactly(
+            new Pin(new SessionId(closure.id(), 0), new Slot(0, 0), Optional.of("P1")));
+  }
+
+  @Test
+  void givesAnEventOneRoleForEveryRoomItPreassigns() {
     XhsttImport imported =
         XhsttImport.of(
             instance(
@@ -290,13 +302,9 @@ class XhsttImportTest {
         .extracting(Teacher::id, Teacher::unavailable)
         .contains(tuple("P1", Set.of(new Slot(0, 0))));
     assertThat(problem.lesson("A").orElseThrow().teacherIds()).containsExactly("T1", "P1");
-    // G2 can also be assigned, so a placeholder Lesson takes a Gym room at the same time.
-    Lesson holder = problem.lesson("A~G2").orElseThrow();
-    assertThat(holder.roomType()).contains("Gym");
-    assertThat(problem.blocks())
-        .extracting(SimultaneousBlock::lessonIds)
-        .containsExactly(List.of("A", "A~G2"));
-    // The placeholder may take G1 and leave G2 to another event, so G2 cannot count as expressed.
+    assertThat(problem.lesson("A").orElseThrow().roomTypes()).containsExactly("Gym");
+    assertThat(problem.blocks()).isEmpty();
+    // A may take G1 and leave G2 to another event, so G2 cannot count as expressed.
     assertThat(imported.dropped())
         .containsExactly(new XhsttImport.Dropped("clashes", "AvoidClashesConstraint", true, 1, 1));
   }
@@ -311,9 +319,9 @@ class XhsttImportTest {
                     event("B", 1, pre("C2"), pre("T2"), open("Gym"))),
                 new XhsttConstraint.PreferResources(hard("gyms"), ALL, Set.of("G1", "G2"), "Gym")));
 
-    assertThat(imported.problem().blocks())
-        .extracting(SimultaneousBlock::lessonIds)
-        .containsExactly(List.of("A", "A~G1", "A~G2"));
+    assertThat(imported.problem().lesson("A").orElseThrow().roomTypes())
+        .containsExactly("Gym", "Gym");
+    assertThat(imported.problem().lessons()).hasSize(2);
     assertThat(imported.dropped()).isEmpty();
   }
 
@@ -323,41 +331,21 @@ class XhsttImportTest {
     XhsttImport imported = XhsttImport.of(instance);
     Timetable timetable =
         new Timetable(
-            List.of(at("A", 0, 0, 1, "G1"), at("A", 1, 1, 0, "G1"), at("B", 0, 1, 0, "G2")));
+            List.of(
+                atRooms("A", 0, 0, 1, "P1", "G1"),
+                atRooms("A", 1, 1, 0, "P1", "G1"),
+                atRooms("B", 0, 1, 1, "P1", "G2"),
+                atRooms("closed~P1~Mon1", 0, 0, 0, "P1")));
     assertThat(TimetableVerifier.verify(imported.problem(), timetable).violations()).isEmpty();
 
     XhsttSolution solution = imported.solution(timetable);
 
     assertThat(solution.events())
         .containsExactly(
-            new XhsttSolution.SolutionEvent("A", 1, "Mon2", Map.of("Gym", "G1")),
-            new XhsttSolution.SolutionEvent("A", 1, "Tue1", Map.of("Gym", "G1")),
-            new XhsttSolution.SolutionEvent("B", 1, "Tue1", Map.of("Gym", "G2")));
-    assertThat(XhsttEvaluator.evaluate(instance, solution).infeasibility()).isEqualTo(3);
-
-    XhsttSolution completed = imported.assignDroppedRoles(solution);
-
-    // P1 is the only Pista: at Tue1 only one of the two sessions gets it.
-    assertThat(completed.events())
-        .extracting(e -> e.resources().get("Pista"))
-        .containsExactly("P1", "P1", null);
-    assertThat(XhsttEvaluator.evaluate(instance, completed).infeasibility()).isEqualTo(1);
-  }
-
-  @Test
-  void leavesTheDroppedRoleOpenWhileItsRoomIsUnavailable() {
-    XhsttInstance instance = instance(twoRoomEvents(), roomConstraints());
-    XhsttImport imported = XhsttImport.of(instance);
-    XhsttSolution solution =
-        imported.solution(
-            new Timetable(
-                List.of(at("A", 0, 0, 0, "G1"), at("A", 1, 1, 0, "G1"), at("B", 0, 1, 1, "G1"))));
-
-    XhsttSolution completed = imported.assignDroppedRoles(solution);
-
-    assertThat(completed.events())
-        .extracting(e -> e.resources().get("Pista"))
-        .containsExactly(null, "P1", "P1");
+            new XhsttSolution.SolutionEvent("A", 1, "Mon2", Map.of("Pista", "P1", "Gym", "G1")),
+            new XhsttSolution.SolutionEvent("A", 1, "Tue1", Map.of("Pista", "P1", "Gym", "G1")),
+            new XhsttSolution.SolutionEvent("B", 1, "Tue2", Map.of("Pista", "P1", "Gym", "G2")));
+    assertThat(XhsttEvaluator.evaluate(instance, solution).infeasibility()).isZero();
   }
 
   @Test
@@ -389,7 +377,8 @@ class XhsttImportTest {
         .hasMessageContaining("AvoidClashes");
   }
 
-  private static Assignment at(String lesson, int index, int day, int period, String room) {
-    return new Assignment(new SessionId(lesson, index), new Slot(day, period), Optional.of(room));
+  private static Assignment atRooms(
+      String lesson, int index, int day, int period, String... rooms) {
+    return new Assignment(new SessionId(lesson, index), new Slot(day, period), List.of(rooms));
   }
 }

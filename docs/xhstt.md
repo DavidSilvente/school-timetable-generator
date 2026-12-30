@@ -6,7 +6,9 @@ instance that its model expresses, and an own evaluator scores the result with
 the XHSTT cost function. Phase 1 changed no model constraint, verifier rule or
 solver. Wave 1 of phase 2 changed the [formalization](formalization.md), the
 Verifier and the solvers for S3: Teachers and Class groups take weighted
-Undesired sets. The results below are those of wave 1.
+Undesired sets. Wave 2 lets a Lesson require several Rooms. The mapping below
+is that of wave 2; the results below are still those of wave 1, with its
+one-Room mapping and its PISTA post-solve.
 
 The evaluator reproduces the cost of all five solutions shipped with the
 instance, among them FET's (infeasibility 3, objective 5966) and the best
@@ -22,35 +24,36 @@ need it.
 One event is one Lesson with as many Sessions of length 1 as its duration.
 Classes are Class groups without Divisions and teachers are Teachers. XHSTT has
 no capacities, so every Room takes any audience.
-The result has 227 Lessons, 443 Sessions, 70 Teachers, 22 Class groups and 2
-Rooms; the extra ones come from preassigned rooms:
+The result has 231 Lessons, 445 Sessions, 68 Teachers, 22 Class groups and 4
+Rooms (GIM1, GIM2, PISTA1, PISTA2); 6 of the Lessons, with 2 of the Teachers and
+Class groups, only close a court.
 
-- **A Session holds one Room.** 17 events need a gym (GIM) and a court (PISTA)
-  at once. The role whose rooms have fewer unavailable times is kept (GIM), and
-  GIM1 and GIM2 are the two Rooms. PISTA is dropped.
-- **Preassigned PISTA1 and PISTA2** (`Event360`, `Event725`) are never assigned
-  by the solver, so each is a Teacher: it cannot clash and keeps its
-  unavailable times.
-- **Preassigned GIM1 and GIM2** (`Event360`) must keep the solver from giving
-  those Rooms away. Each is held by a placeholder Lesson with its own Teacher
-  and Class group, in a Simultaneous block with the event. A placeholder takes
-  any Room of the type, which is exact here because `Event360` preassigns both
-  gyms; an event preassigning only some Rooms of a type has them listed as
-  dropped from AvoidClashes.
+- **Room roles.** Each role to assign is a required Room type named after it:
+  17 events need a gym (GIM) and a court (PISTA) at once.
+- **Preassigned Rooms** (`Event360`, `Event725`) add one role of their type each,
+  so the solver cannot give them away. A role takes any Room of the type, which
+  is exact here because both events preassign every Room of the types they use;
+  an event preassigning only some Rooms of a type has them listed as dropped
+  from AvoidClashes.
+- **Unavailable courts.** The model has no unavailability of Rooms, so each
+  unavailable time of PISTA1 and PISTA2 is a Lesson with its own Teacher and
+  Class group, pinned there with that court (H8, H3).
+- A preassigned resource that is never assigned is a Teacher: it
+  cannot clash and keeps its unavailable times. SpainSchool has no such Room.
 
 The import lists what it drops, with the number of points of application, and
 rejects shapes it cannot map at all (a resource without a required
-AvoidClashes, rooms that would need two Room types, days of unequal length).
+AvoidClashes, a room that two roles allow and so would need two Room types,
+days of unequal length).
 
 | XHSTT constraint | Required / weight | Outcome | Dropped points |
 |---|---|---|---|
 | AssignTime | hard | expressed (H4) | — |
 | SplitEvents (duration 1) | hard | expressed (Session length 1) | — |
 | AvoidClashes | hard | expressed (H1–H3) | — |
-| AvoidUnavailableTimes, teachers and preassigned PISTA | hard | expressed (H5) | — |
-| AssignResource GIM, PreferResources GIM | hard | expressed (H4, H6/H7) | — |
-| AssignResource PISTA | hard | post-solve | 17 events |
-| PreferResources PISTA | hard | post-solve | 17 events |
+| AvoidUnavailableTimes, teachers | hard | expressed (H5) | — |
+| AvoidUnavailableTimes, PISTA | hard | expressed (H8 and H3, pinned Lessons) | — |
+| AssignResource GIM and PISTA, PreferResources GIM and PISTA | hard | expressed (H4, H6/H7, one Room per role) | — |
 | SpreadEvents `courses` (≤ 1 a day) | hard | expressed (S2, weight 1000) | — |
 | SpreadEvents `links` | soft 100 | dropped | 75 groups |
 | SpreadEvents `MWF_100` / `MWF_95` | soft 10 / 5 | dropped | 12 / 45 groups |
@@ -60,12 +63,12 @@ AvoidClashes, rooms that would need two Room types, days of unequal length).
 | ClusterBusyTimes (6 constraints) | soft 100 | dropped | 1 resource each |
 | LimitBusyTimes (≤ 6 a day) | soft 100 | dropped | 66 teachers |
 
-In total 18 of 79 constraints are dropped, 369 points: 2 of the 62 hard ones
+In total 16 of 79 constraints are dropped, 335 points: none of the 62 hard ones
 and 16 of the 17 soft ones.
 
 **Soft AvoidUnavailableTimes as S3.** On a class or a teacher it becomes an
 Undesired set with the constraint's weight; on a Room it is dropped, as is a
-hard one on a class. `last-hour` gives 20 Class groups one set of weight 100.
+hard one on a class, or on a Room preassigned without the rest of its type. `last-hour` gives 20 Class groups one set of weight 100.
 A Class group pays each occupied Period of the set once, as XHSTT counts a busy
 time of a resource.
 
@@ -74,12 +77,7 @@ time of a resource.
 out last one period, so S2 cannot penalize them. S2 weighs 1000 and
 `last-hour` 100. S2 is still soft and does not dominate in theory: an excess
 that saved more than ten last-hour Periods would pay off, and the evaluator
-would count it as infeasibility. None of these runs left one. The placeholder
-Lessons of `Event360` count its spread three times in our score.
-
-**Post-solve.** Each PISTA role is then filled with a court that is free and
-available at the Session's time, without moving anything. The figures are given
-with and without it.
+would count it as infeasibility. None of these runs left one.
 
 ## Results
 
@@ -142,15 +140,15 @@ and that `last-hour` costs 0, the same as our S3.
 
 ## Phase 2
 
-Wave 1 did the Undesired sets of Class groups, which express `last-hour`. What
-remains, by what each would recover, infeasibility first:
+Wave 1 did the Undesired sets of Class groups, which express `last-hour`. Wave
+2 did several Rooms per Session (a list of required Room types), the only hard
+gap left and the cause of the infeasibility of 3–7. What remains, by what each
+would recover:
 
-1. **Two Rooms per Session** (a list of required Room types): the only hard gap
-   left, and the cause of the infeasibility of 3–7.
-2. **SpreadEvents over groups of events and sets of days**, with minimum and
+1. **SpreadEvents over groups of events and sets of days**, with minimum and
    maximum (about 3800–4000, of which `links` 2300–2700).
-3. **ClusterBusyTimes**: a maximum number of days per Teacher (900).
-4. **A daily maximum of periods per Teacher** (PRD D3): costs 0 in these runs,
+2. **ClusterBusyTimes**: a maximum number of days per Teacher (900).
+3. **A daily maximum of periods per Teacher** (PRD D3): costs 0 in these runs,
    but nothing stops the other terms from pushing a Teacher above it.
 
 The soft ones need a weight per constraint: today only S3 has one.
