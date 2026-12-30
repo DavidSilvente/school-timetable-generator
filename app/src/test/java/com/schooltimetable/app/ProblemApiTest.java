@@ -72,8 +72,8 @@ class ProblemApiTest extends ApiTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        "\"teacherIds\": [\"T1\"], \"studentSetIds\": [\"1A\"] | \"teacherIds\": [\"T9\"], \"studentSetIds\": [\"1A\"] | Lesson L1: unknown teacher T9",
-        "\"capacity\": 30 | \"capacity\": 0 | Room LAB1: capacity must be positive",
+        "\"teacherIds\": [\"T1\"], \"studentSetIds\": [\"1A\"] | \"teacherIds\": [\"T9\"], \"studentSetIds\": [\"1A\"] | Carga L1: el profesor «T9» no existe.",
+        "\"capacity\": 30 | \"capacity\": 0 | Aula LAB1: la capacidad debe ser mayor que cero.",
         "\"size\": 25 | \"size\": \"muchos\" | línea 7",
         "\"size\": 25 | \"size\": 2.5 | línea 7",
         "\"size\": 25 | \"size\": 25, \"colour\": 1 | colour",
@@ -85,6 +85,39 @@ class ProblemApiTest extends ApiTest {
       throws Exception {
     assertThat(PROBLEM).contains(from);
     assertRejected(PROBLEM.replace(from, to), detail);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '%',
+      textBlock =
+          """
+          "days": ["Lunes", "Martes"] % "days": [] % TIME_GRID_NO_DAYS % {} % Rejilla horaria: no hay ningún día.
+          "period": 2 % "period": 9 % TEACHER_SLOT_OUTSIDE_GRID % {"kind": "Teacher", "id": "T1", "day": 0, "period": 9} % Profesor T1: la franja (día 1, periodo 10) está fuera de la rejilla horaria.
+          "size": 25 % "size": 0 % STUDENT_SET_SIZE_NOT_POSITIVE % {"kind": "Student set", "id": "1A"} % Grupo 1A: el tamaño debe ser mayor que cero.
+          "capacity": 30 % "capacity": 0 % ROOM_CAPACITY_NOT_POSITIVE % {"kind": "Room", "id": "LAB1"} % Aula LAB1: la capacidad debe ser mayor que cero.
+          "name": "Matemáticas"} % "name": "Matemáticas"}, {"id": "MAT", "name": "M"} % DUPLICATE_ID % {"kind": "Subject", "id": "MAT"} % Materia MAT: el identificador está repetido.
+          "subjectId": "MAT" % "subjectId": "X" % LESSON_UNKNOWN_SUBJECT % {"kind": "Lesson", "id": "L1", "subjectId": "X"} % Carga L1: la materia «X» no existe.
+          "lessons": [ % "blocks": [{"id": "B1", "lessonIds": ["L1", "L9"]}], "lessons": [ % BLOCK_UNKNOWN_LESSON % {"kind": "Block", "id": "B1", "lessonId": "L9"} % Bloque B1: la carga «L9» no existe.
+          "lessons": [ % "pins": [{"lessonId": "L9", "index": 0, "day": 0, "period": 0}], "lessons": [ % PIN_UNKNOWN_SESSION % {"kind": "Pin", "lessonId": "L9", "index": 0} % Bloqueo de la sesión 1 de la carga L9: la sesión no existe.
+          "lessons": [ % "weights": {"gaps": -1, "spread": 1, "undesiredSlots": 1, "changes": 1}, "lessons": [ % SOFT_WEIGHTS_NEGATIVE % {"gaps": -1, "spread": 1, "undesiredSlots": 1, "changes": 1} % Los pesos no pueden ser negativos.
+          """)
+  void anEngineRejectionIsStructuredAndInSpanish(
+      String from, String to, String code, String params, String detail) throws Exception {
+    assertThat(PROBLEM).contains(from);
+    int before = problemCount();
+
+    HttpResponse<String> response =
+        post(
+            "/api/problems",
+            PROBLEM.replaceFirst(
+                java.util.regex.Pattern.quote(from), java.util.regex.Matcher.quoteReplacement(to)));
+
+    assertProblem(response, 400, "Documento no válido", detail);
+    assertThat(tree(response).get("detail").asString()).isEqualTo(detail);
+    assertThat(tree(response).get("code").asString()).isEqualTo(code);
+    assertThat(tree(response).get("params")).isEqualTo(JSON.readTree(params));
+    assertThat(problemCount()).isEqualTo(before);
   }
 
   @Test
@@ -150,12 +183,12 @@ class ProblemApiTest extends ApiTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        "L9/0 | {\"day\": 0, \"period\": 0} | Pin of session L9#0: unknown session",
-        "L1/1 | {\"day\": 0, \"period\": 0} | Pin of session L1#1: unknown session",
+        "L9/0 | {\"day\": 0, \"period\": 0} | Bloqueo de la sesión 1 de la carga L9: la sesión no existe.",
+        "L1/1 | {\"day\": 0, \"period\": 0} | Bloqueo de la sesión 2 de la carga L1: la sesión no existe.",
         "L1/x | {\"day\": 0, \"period\": 0} | x",
-        "L1/0 | {\"day\": 2, \"period\": 0} | is outside the grid",
-        "L1/0 | {\"day\": 0, \"period\": 0, \"roomId\": \"NOPE\"} | unknown room NOPE",
-        "L2/0 | {\"day\": 0, \"period\": 0, \"roomId\": \"LAB1\"} | on a lesson without Room type",
+        "L1/0 | {\"day\": 2, \"period\": 0} | está fuera de la rejilla horaria",
+        "L1/0 | {\"day\": 0, \"period\": 0, \"roomId\": \"NOPE\"} | el aula «NOPE» no existe.",
+        "L2/0 | {\"day\": 0, \"period\": 0, \"roomId\": \"LAB1\"} | pero la carga no requiere tipo de aula.",
         "L1/0 | {\"period\": 0} | day",
         "L1/0 | {\"day\": 0} | period",
         "L1/0 | { | línea 1",

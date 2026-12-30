@@ -1,5 +1,6 @@
 package com.schooltimetable.engine.model;
 
+import com.schooltimetable.engine.model.InvalidProblemException.Code;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,7 +14,7 @@ import java.util.function.Function;
 
 /**
  * Everything the engine needs. A constructed Problem is consistent: an invalid one is rejected with
- * an {@link IllegalArgumentException} naming the offending id. The Reference timetable is not
+ * an {@link InvalidProblemException} naming the offending id. The Reference timetable is not
  * validated, as it may name Sessions removed since.
  */
 public final class Problem {
@@ -61,8 +62,8 @@ public final class Problem {
     this.weights = Objects.requireNonNull(weights, "weights");
     this.reference = Objects.requireNonNull(reference, "reference");
 
-    require(timeGrid.dayCount() > 0, "Time grid: days are empty");
-    require(timeGrid.periodCount() > 0, "Time grid: periods are empty");
+    require(timeGrid.dayCount() > 0, Code.TIME_GRID_NO_DAYS, "Time grid: days are empty");
+    require(timeGrid.periodCount() > 0, Code.TIME_GRID_NO_PERIODS, "Time grid: periods are empty");
     teachersById = index("Teacher", this.teachers, Teacher::id);
     studentSetsById = index("Student set", this.studentSets, StudentGroup::id);
     roomsById = index("Room", this.rooms, Room::id);
@@ -80,9 +81,9 @@ public final class Problem {
     this.pins.forEach(this::checkPin);
   }
 
-  private static void require(boolean condition, String message) {
+  private static void require(boolean condition, Code code, String message, Object... params) {
     if (!condition) {
-      throw new IllegalArgumentException(message);
+      throw new InvalidProblemException(code, message, params);
     }
   }
 
@@ -91,7 +92,12 @@ public final class Problem {
     for (T item : items) {
       require(
           byId.put(id.apply(item), item) == null,
-          "%s %s: duplicate id".formatted(kind, id.apply(item)));
+          Code.DUPLICATE_ID,
+          "%s %s: duplicate id".formatted(kind, id.apply(item)),
+          "kind",
+          kind,
+          "id",
+          id.apply(item));
     }
     return Collections.unmodifiableMap(byId);
   }
@@ -101,94 +107,263 @@ public final class Problem {
       for (Slot slot : slots) {
         require(
             timeGrid.contains(slot),
-            "Teacher %s: slot %s is outside the grid".formatted(teacher.id(), slot));
+            Code.TEACHER_SLOT_OUTSIDE_GRID,
+            "Teacher %s: slot %s is outside the grid".formatted(teacher.id(), slot),
+            "id",
+            teacher.id(),
+            "day",
+            slot.day(),
+            "period",
+            slot.period());
       }
     }
   }
 
   private void checkStudentSet(StudentGroup set) {
-    String prefix = "Student set " + set.id() + ": ";
-    require(set.size() > 0, prefix + "size must be positive");
+    String id = set.id();
+    String prefix = "Student set " + id + ": ";
+    require(
+        set.size() > 0,
+        Code.STUDENT_SET_SIZE_NOT_POSITIVE,
+        prefix + "size must be positive",
+        "id",
+        id);
     if (set.isClassGroup()) {
       return;
     }
     String parentId = set.parentId().orElseThrow();
     StudentGroup parent = studentSetsById.get(parentId);
-    require(parent != null, prefix + "unknown parent " + parentId);
-    require(parent.isClassGroup(), prefix + "parent " + parentId + " is a Subgroup");
-    require(!set.division().orElse("").isBlank(), prefix + "blank Division");
-    require(set.size() <= parent.size(), prefix + "larger than its Class group " + parentId);
+    require(
+        parent != null,
+        Code.STUDENT_SET_UNKNOWN_PARENT,
+        prefix + "unknown parent " + parentId,
+        "id",
+        id,
+        "parentId",
+        parentId);
+    require(
+        parent.isClassGroup(),
+        Code.STUDENT_SET_PARENT_IS_SUBGROUP,
+        prefix + "parent " + parentId + " is a Subgroup",
+        "id",
+        id,
+        "parentId",
+        parentId);
+    require(
+        !set.division().orElse("").isBlank(),
+        Code.STUDENT_SET_BLANK_DIVISION,
+        prefix + "blank Division",
+        "id",
+        id);
+    require(
+        set.size() <= parent.size(),
+        Code.STUDENT_SET_LARGER_THAN_PARENT,
+        prefix + "larger than its Class group " + parentId,
+        "id",
+        id,
+        "parentId",
+        parentId);
   }
 
   private void checkRoom(Room room) {
-    require(room.capacity() > 0, "Room %s: capacity must be positive".formatted(room.id()));
-    require(!room.type().isBlank(), "Room %s: blank type".formatted(room.id()));
+    require(
+        room.capacity() > 0,
+        Code.ROOM_CAPACITY_NOT_POSITIVE,
+        "Room %s: capacity must be positive".formatted(room.id()),
+        "id",
+        room.id());
+    require(
+        !room.type().isBlank(),
+        Code.ROOM_BLANK_TYPE,
+        "Room %s: blank type".formatted(room.id()),
+        "id",
+        room.id());
   }
 
   private void checkLesson(Lesson lesson) {
-    String prefix = "Lesson " + lesson.id() + ": ";
+    String id = lesson.id();
+    String prefix = "Lesson " + id + ": ";
     require(
         subjectsById.containsKey(lesson.subjectId()),
-        prefix + "unknown subject " + lesson.subjectId());
+        Code.LESSON_UNKNOWN_SUBJECT,
+        prefix + "unknown subject " + lesson.subjectId(),
+        "id",
+        id,
+        "subjectId",
+        lesson.subjectId());
 
-    require(!lesson.teacherIds().isEmpty(), prefix + "no teacher");
+    require(
+        !lesson.teacherIds().isEmpty(), Code.LESSON_NO_TEACHER, prefix + "no teacher", "id", id);
     Set<String> seen = new HashSet<>();
     for (String teacherId : lesson.teacherIds()) {
-      require(teachersById.containsKey(teacherId), prefix + "unknown teacher " + teacherId);
-      require(seen.add(teacherId), prefix + "repeated teacher " + teacherId);
+      require(
+          teachersById.containsKey(teacherId),
+          Code.LESSON_UNKNOWN_TEACHER,
+          prefix + "unknown teacher " + teacherId,
+          "id",
+          id,
+          "teacherId",
+          teacherId);
+      require(
+          seen.add(teacherId),
+          Code.LESSON_REPEATED_TEACHER,
+          prefix + "repeated teacher " + teacherId,
+          "id",
+          id,
+          "teacherId",
+          teacherId);
     }
 
     List<String> sets = lesson.studentSetIds();
-    require(!sets.isEmpty(), prefix + "no student set");
+    require(!sets.isEmpty(), Code.LESSON_NO_STUDENT_SET, prefix + "no student set", "id", id);
     for (String setId : sets) {
-      require(studentSetsById.containsKey(setId), prefix + "unknown student set " + setId);
+      require(
+          studentSetsById.containsKey(setId),
+          Code.LESSON_UNKNOWN_STUDENT_SET,
+          prefix + "unknown student set " + setId,
+          "id",
+          id,
+          "studentSetId",
+          setId);
     }
     for (int i = 0; i < sets.size(); i++) {
       for (int j = i + 1; j < sets.size(); j++) {
         require(
             !overlaps(sets.get(i), sets.get(j)),
-            prefix + "student sets " + sets.get(i) + " and " + sets.get(j) + " overlap");
+            Code.LESSON_OVERLAPPING_STUDENT_SETS,
+            prefix + "student sets " + sets.get(i) + " and " + sets.get(j) + " overlap",
+            "id",
+            id,
+            "studentSetId",
+            sets.get(i),
+            "otherStudentSetId",
+            sets.get(j));
       }
     }
 
-    require(!lesson.sessionLengths().isEmpty(), prefix + "no session");
+    require(
+        !lesson.sessionLengths().isEmpty(),
+        Code.LESSON_NO_SESSION,
+        prefix + "no session",
+        "id",
+        id);
     for (int length : lesson.sessionLengths()) {
-      require(length == 1 || length == 2, prefix + "session length " + length + " is not 1 or 2");
+      require(
+          length == 1 || length == 2,
+          Code.LESSON_INVALID_SESSION_LENGTH,
+          prefix + "session length " + length + " is not 1 or 2",
+          "id",
+          id,
+          "length",
+          length);
     }
-    lesson.roomType().ifPresent(type -> require(!type.isBlank(), prefix + "blank room type"));
+    lesson
+        .roomType()
+        .ifPresent(type ->
+            require(
+                !type.isBlank(),
+                Code.LESSON_BLANK_ROOM_TYPE,
+                prefix + "blank room type",
+                "id",
+                id));
   }
 
   private void checkBlock(SimultaneousBlock block) {
-    String prefix = "Block " + block.id() + ": ";
-    require(block.lessonIds().size() >= 2, prefix + "fewer than 2 lessons");
+    String id = block.id();
+    String prefix = "Block " + id + ": ";
+    require(
+        block.lessonIds().size() >= 2,
+        Code.BLOCK_TOO_FEW_LESSONS,
+        prefix + "fewer than 2 lessons",
+        "id",
+        id);
     List<Integer> lengths = null;
     for (String lessonId : block.lessonIds()) {
       Lesson lesson = lessonsById.get(lessonId);
-      require(lesson != null, prefix + "unknown lesson " + lessonId);
+      require(
+          lesson != null,
+          Code.BLOCK_UNKNOWN_LESSON,
+          prefix + "unknown lesson " + lessonId,
+          "id",
+          id,
+          "lessonId",
+          lessonId);
       require(
           blocksByLesson.put(lessonId, block) == null,
-          prefix + "lesson " + lessonId + " is already in a block");
+          Code.BLOCK_LESSON_IN_ANOTHER_BLOCK,
+          prefix + "lesson " + lessonId + " is already in a block",
+          "id",
+          id,
+          "lessonId",
+          lessonId);
       List<Integer> sorted = lesson.sessionLengths().stream().sorted().toList();
       require(
           lengths == null || lengths.equals(sorted),
-          prefix + "session lengths of lesson " + lessonId + " differ");
+          Code.BLOCK_SESSION_LENGTHS_DIFFER,
+          prefix + "session lengths of lesson " + lessonId + " differ",
+          "id",
+          id,
+          "lessonId",
+          lessonId);
       lengths = sorted;
     }
   }
 
   private void checkPin(Pin pin) {
+    String lessonId = pin.session().lessonId();
+    int index = pin.session().index();
     String prefix = "Pin of session " + pin.session() + ": ";
     Session session = sessionsById.get(pin.session());
-    require(session != null, prefix + "unknown session");
-    require(pinsBySession.put(pin.session(), pin) == null, prefix + "two pins");
     require(
-        timeGrid.contains(pin.start()), prefix + "start " + pin.start() + " is outside the grid");
+        session != null,
+        Code.PIN_UNKNOWN_SESSION,
+        prefix + "unknown session",
+        "lessonId",
+        lessonId,
+        "index",
+        index);
+    require(
+        pinsBySession.put(pin.session(), pin) == null,
+        Code.PIN_DUPLICATE,
+        prefix + "two pins",
+        "lessonId",
+        lessonId,
+        "index",
+        index);
+    require(
+        timeGrid.contains(pin.start()),
+        Code.PIN_START_OUTSIDE_GRID,
+        prefix + "start " + pin.start() + " is outside the grid",
+        "lessonId",
+        lessonId,
+        "index",
+        index,
+        "day",
+        pin.start().day(),
+        "period",
+        pin.start().period());
     pin.roomId()
         .ifPresent(roomId -> {
-          require(roomsById.containsKey(roomId), prefix + "unknown room " + roomId);
+          require(
+              roomsById.containsKey(roomId),
+              Code.PIN_UNKNOWN_ROOM,
+              prefix + "unknown room " + roomId,
+              "lessonId",
+              lessonId,
+              "index",
+              index,
+              "roomId",
+              roomId);
           require(
               session.lesson().roomType().isPresent(),
-              prefix + "room " + roomId + " on a lesson without Room type");
+              Code.PIN_ROOM_WITHOUT_ROOM_TYPE,
+              prefix + "room " + roomId + " on a lesson without Room type",
+              "lessonId",
+              lessonId,
+              "index",
+              index,
+              "roomId",
+              roomId);
         });
   }
 
@@ -286,7 +461,7 @@ public final class Problem {
 
   private StudentGroup knownStudentSet(String id) {
     StudentGroup set = studentSetsById.get(id);
-    require(set != null, "Unknown student set " + id);
+    require(set != null, Code.UNKNOWN_STUDENT_SET, "Unknown student set " + id, "studentSetId", id);
     return set;
   }
 }

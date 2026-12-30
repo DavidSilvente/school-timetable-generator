@@ -158,9 +158,9 @@ class CsvImportApiTest extends ApiTest {
           subjects.csv % id;name % id;name;id % subjects.csv, línea 1: la columna «id» está repetida.
           subjects.csv % Matemáticas % "Matemáticas % subjects.csv, línea 2: las comillas no están bien cerradas.
           subjects.csv % Matemáticas % "Mate"máticas % subjects.csv, línea 2: las comillas no están bien cerradas.
-          studentSets.csv % 25 % 0 % studentSets.csv, línea 2: Student set 1A: size must be positive
+          studentSets.csv % 25 % 0 % studentSets.csv, línea 2: Grupo 1A: el tamaño debe ser mayor que cero.
           blocks.csv % id;lessonIds % ~id;lessonIds
-          B1;L1|L2~ % blocks.csv, línea 2: Block B1: session lengths of lesson L2 differ
+          B1;L1|L2~ % blocks.csv, línea 2: Bloque B1: la duración de las sesiones de la carga «L2» no coincide con la de las demás.
           """)
   void anInvalidFileIsRejectedWithItsLineAndNothingIsStored(
       String file, String from, String to, String detail) throws Exception {
@@ -234,7 +234,7 @@ class CsvImportApiTest extends ApiTest {
     files.put("days.csv", "name\n");
     files.put("teachers.csv", "id;name\nT1;Ana\n");
 
-    assertRejected(uploads(files), "Time grid: days are empty");
+    assertRejected(uploads(files), "Rejilla horaria: no hay ningún día.");
   }
 
   @Test
