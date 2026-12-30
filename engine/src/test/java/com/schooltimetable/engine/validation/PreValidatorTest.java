@@ -149,6 +149,60 @@ class PreValidatorTest {
   }
 
   @Test
+  void roomTypeMissingForASecondRole() {
+    ProblemBuilder builder =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "court"));
+
+    assertThat(PreValidator.check(builder.build()))
+        .containsExactly(
+            new Expected(Check.ROOM_TYPE_MISSING).lessons("L").roomType("court").finding());
+  }
+
+  @Test
+  void roomTypeOverloadCountsEveryRole() {
+    ProblemBuilder builder =
+        problem()
+            .grid(grid(1, 1))
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "gym"));
+
+    assertThat(PreValidator.check(builder.build()))
+        .containsExactly(
+            new Expected(Check.ROOM_TYPE_OVERLOAD)
+                .rooms("G")
+                .roomType("gym")
+                .numbers(2, 1)
+                .finding());
+  }
+
+  @Test
+  void pinRoomOfTheSecondRoleIsCheckedAgainstItsType() {
+    ProblemBuilder builder =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .room("C", 30, "court")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("court", "gym"))
+            .pinRooms("L", 0, 0, 0, null, "C");
+
+    assertThat(PreValidator.check(builder.build()))
+        .containsExactly(
+            new Expected(Check.PIN_ROOM_INVALID)
+                .rooms("C")
+                .lessons("L")
+                .sessions(new SessionId("L", 0))
+                .roomType("gym")
+                .finding());
+  }
+
+  @Test
   void sessionWithoutStart() {
     // No Period is free for both Teachers, though each keeps one.
     ProblemBuilder builder =
