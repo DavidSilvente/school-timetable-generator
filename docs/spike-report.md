@@ -170,56 +170,80 @@ removed to keep the load at +25%.
 
 ### NFR-3 verdict
 
-**Met.** CP-SAT returned a feasible timetable for the harder instance within
-60 s in 9 of 9 solves (3 seeds × 3 runs), at the latest by the 15 s limit.
-The margin in quality is gone, though: no solve was proved optimal (the
-reference instance: 9 of 9 at 60 s), and the 60 s score stays far from 0.
+**Met.** Measured on an idle machine (see load conditions), CP-SAT returned a
+feasible timetable for the harder instance within 60 s in 9 of 9 solves
+(3 seeds × 3 runs), at the latest by the 5 s limit. The margin in quality is
+gone, though: no solve was proved optimal (the reference instance: 9 of 9 at
+60 s), and the 60 s score stays far from 0.
 
 - First feasible, by smallest limit of the ladder: 1 s on seeds 1 and 3 (the
   greedy timetable itself). On seed 2 the greedy baseline finds no timetable,
-  so there is no warm start: `UNKNOWN` at 1 s, feasible at 5 s in two runs
-  and only at 15 s in the other.
+  so there is no warm start: `UNKNOWN` at 1 s, feasible at 5 s in all three
+  runs.
 - CP-SAT was never worse than greedy, and strictly better at 60 s on all
-  seeds in all runs.
+  seeds in all runs. Greedy took under 0.2 s per solve.
+- Optimality proofs on the reference instance: 9 of 9 at 60 s and 8 of 9 at
+  15 s. On the harder one: none at any limit.
 
 ### Soft score over time
 
-Lower is better. A cell with three values gives runs 1 / 2 / 3; a single value
-was the same in all three; `none` is `UNKNOWN`.
+Idle machine. Lower is better. A cell with three values gives runs 1 / 2 / 3; a
+single value was the same in all three; `none` is `UNKNOWN`.
 
 Reference:
 
 | Seed | Greedy | CP-SAT 1 s | 5 s | 15 s | 60 s |
 |---|---|---|---|---|---|
-| 1 | 85 | 85 | 85 / 76 / 45 | 21 / 36 / 0 | 0 |
-| 2 | 157 | 157 | 157 / 153 / 115 | 104 / 58 / 2 | 2 |
-| 3 | 114 | 114 | 114 / 95 / 79 | 84 / 37 / 14 | 0 |
+| 1 | 85 | 85 | 46 / 0 / 14 | 0 | 0 |
+| 2 | 157 | 157 | 89 / 93 / 84 | 2 | 2 |
+| 3 | 114 | 114 | 62 / 60 / 60 | 0 / 8 / 0 | 0 |
 
 Harder reference:
 
 | Seed | Greedy | CP-SAT 1 s | 5 s | 15 s | 60 s |
 |---|---|---|---|---|---|
-| 1 | 323 | 323 | 323 / 312 / 297 | 296 / 244 / 226 | 192 / 159 / 130 |
-| 2 | none | none | none / 1531 / 1157 | 1032 / 578 / 617 | 579 / 378 / 333 |
-| 3 | 381 | 381 | 381 / 365 / 381 | 372 / 279 / 306 | 264 / 199 / 154 |
+| 1 | 323 | 323 | 284 / 293 / 289 | 191 / 189 / 200 | 90 / 123 / 123 |
+| 2 | none | none | 1014 / 924 / 963 | 580 / 506 / 493 | 413 / 230 / 330 |
+| 3 | 381 | 381 | 350 / 361 / 348 | 252 / 230 / 231 | 168 / 161 / 162 |
 
-The 60 s score of the harder instance varies a lot between runs of the same
-seed: seed 1 130–192, seed 2 333–579, seed 3 154–264. Multi-worker CP-SAT is
-not deterministic and the machine load differed between runs.
+Multi-worker CP-SAT is not deterministic: at 60 s seed 2 still ranges over
+230–413 between runs with similar starting load, while seeds 1 and 3 range over
+90–123 and 161–168.
+
+### Comparison with the loaded-machine run
+
+An earlier measurement of the same code was taken while other Gradle builds ran
+in sibling worktrees (1 min load average 21–33 before each run). Harder
+reference, range over its three runs against the idle ones:
+
+| Seed | 15 s loaded | 15 s idle | 60 s loaded | 60 s idle |
+|---|---|---|---|---|
+| 1 | 226–296 | 189–200 | 130–192 | 90–123 |
+| 2 | 578–1032 | 493–580 | 333–579 | 230–413 |
+| 3 | 279–372 | 230–252 | 154–264 | 161–168 |
+
+Scores are lower on the idle machine and vary less, although the best loaded
+60 s result of seed 3 (154) beat all idle ones. Seed 2 was first feasible at
+5 s in every idle run; loaded, one run needed 15 s. The NFR-3 verdict and the
+lack of optimality proofs on the harder instance are the same in both.
 
 ### Load conditions
 
 Apple M4, 10 cores, macOS 27.2.1, Java 25.0.5.1. `./gradlew :engine:benchmark`
-three times in a row. **The machine was not idle:** other agents were running
-Gradle builds in sibling worktrees, so timings and scores are those of an
-oversubscribed machine, and are not directly comparable with the earlier runs
-in this report.
+three times in sequence, each started once the 1 min load average had dropped to
+4 or less, with no other build, test or container started alongside (ordinary
+desktop applications stayed open).
 
-| Run | Wall time | Load average in results.md, before / after | `uptime` 1 min, before / after |
-|---|---|---|---|
-| 1 | 8 min 45 s | 20.5 / 34.3 | 21.16 / 34.29 |
-| 2 | 8 min 2 s | 31.3 / 31.4 | 32.98 / 29.18 |
-| 3 | 7 min 24 s | 27.0 / 37.6 | 29.18 / 37.56 |
+| Run | Wall time | `uptime` 1 / 5 / 15 min, before | after | Load average in results.md, before / after |
+|---|---|---|---|---|
+| 1 | 7 min 44 s | 3.82 / 8.06 / 15.61 | 28.70 / 22.72 / 20.10 | 12.2 / 28.7 |
+| 2 | 6 min 52 s | 3.49 / 14.25 / 17.06 | 34.26 / 25.15 / 20.93 | 3.5 / 34.3 |
+| 3 | 6 min 50 s | 3.30 / 14.46 / 17.23 | 27.93 / 22.55 / 20.10 | 3.3 / 27.9 |
+
+The high load after each run comes from the benchmark's own solver workers, not
+from other work. Run 1 also compiled the project from scratch, which is why
+results.md, written when the benchmark itself starts, shows 12.2 before. The 5
+and 15 min averages were still decaying from earlier activity.
 
 All three runs passed the benchmark's criterion 4 assertion (every returned
 timetable feasible and `objective == SoftScore.total()`). Each run also covers
