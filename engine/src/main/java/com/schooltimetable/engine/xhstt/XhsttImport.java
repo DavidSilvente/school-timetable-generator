@@ -34,6 +34,8 @@ import java.util.stream.IntStream;
  * <p>Every event becomes a Lesson of one-period Sessions. A session holds one Room, so an event
  * keeps at most one role to assign. A preassigned resource that is never assigned is a Teacher; one
  * that may also be assigned is held by a placeholder Lesson in a Simultaneous block with the event.
+ * The placeholder takes any Room of that type, so unless the event preassigns them all, the Room is
+ * reported as dropped from AvoidClashes.
  */
 public final class XhsttImport {
 
@@ -52,25 +54,27 @@ public final class XhsttImport {
 
   private final XhsttInstance instance;
   private final int periods;
-  private final Map<String, Set<String>> unavailable = new HashMap<>();
+  private final Map<String, Set<String>> requiredUnavailableTimes = new HashMap<>();
   private final Map<String, String> keptRole = new HashMap<>();
   private final Map<String, String> roomTypes = new LinkedHashMap<>();
   private final boolean spreadExpressed;
   private final Problem problem;
   private final List<Dropped> dropped = new ArrayList<>();
 
+  /** The phases run in this order: each reads what the ones before it set. */
   private XhsttImport(XhsttInstance instance) {
     this.instance = instance;
+    // 1. From the instance alone.
     this.periods = periods();
-    for (XhsttConstraint constraint : instance.constraints()) {
-      if (constraint instanceof XhsttConstraint.AvoidUnavailableTimes c && c.header().required()) {
-        c.resources().forEach(r -> times(r).addAll(c.times()));
-      }
-    }
+    collectRequiredUnavailableTimes();
+    // 2. Needs the unavailable times; sets the kept roles and the Room types.
     chooseRoomRoles();
+    // 3. Needs the Room types.
     requireAvoidClashes();
     this.spreadExpressed = spreadExpressed();
+    // 4. Needs all of the above.
     this.problem = build();
+    // 5. Needs the Problem, to tell what it does not express.
     instance.constraints().forEach(this::report);
   }
 
@@ -130,7 +134,7 @@ public final class XhsttImport {
       for (XhsttInstance.EventResource slot : instance.events().get(part.event()).resources()) {
         if (slot.resource() == null && !slot.role().equals(keptRole.get(part.event()))) {
           for (String room : allowed(part.event(), slot)) {
-            if (!unavailable.getOrDefault(room, Set.of()).contains(part.time())
+            if (!requiredUnavailableTimes.getOrDefault(room, Set.of()).contains(part.time())
                 && taken.get(part.time()).add(room)) {
               resources.put(slot.role(), room);
               break;
@@ -144,8 +148,16 @@ public final class XhsttImport {
     return new XhsttSolution(solution.instance(), events);
   }
 
-  private Set<String> times(String resource) {
-    return unavailable.computeIfAbsent(resource, r -> new HashSet<>());
+  private void collectRequiredUnavailableTimes() {
+    for (XhsttConstraint constraint : instance.constraints()) {
+      if (constraint instanceof XhsttConstraint.AvoidUnavailableTimes c && c.header().required()) {
+        for (String resource : c.resources()) {
+          requiredUnavailableTimes
+              .computeIfAbsent(resource, r -> new HashSet<>())
+              .addAll(c.times());
+        }
+      }
+    }
   }
 
   private int periods() {
@@ -190,7 +202,7 @@ public final class XhsttImport {
         }
         long closed =
             allowed(event.id(), slot).stream()
-                .mapToLong(r -> unavailable.getOrDefault(r, Set.of()).size())
+                .mapToLong(r -> requiredUnavailableTimes.getOrDefault(r, Set.of()).size())
                 .sum();
         if (closed < fewest) {
           fewest = closed;
@@ -203,7 +215,8 @@ public final class XhsttImport {
       String role = kept.role();
       keptRole.put(event.id(), role);
       Set<String> rooms = allowed(event.id(), kept);
-      if (!byRole.computeIfAbsent(role, r -> rooms).equals(rooms)) {
+      byRole.putIfAbsent(role, rooms);
+      if (!byRole.get(role).equals(rooms)) {
         throw unsupported("role " + role + " allows different rooms in different events");
       }
       for (String room : rooms) {
@@ -342,7 +355,7 @@ public final class XhsttImport {
 
   private Teacher teacher(String id) {
     Set<Slot> closed = new HashSet<>();
-    for (String time : unavailable.getOrDefault(id, Set.of())) {
+    for (String time : requiredUnavailableTimes.getOrDefault(id, Set.of())) {
       int index = instance.times().indexOf(time);
       closed.add(new Slot(index / periods, index % periods));
     }
@@ -353,7 +366,8 @@ public final class XhsttImport {
     long points =
         switch (constraint) {
           case XhsttConstraint.AssignTime c -> 0;
-          case XhsttConstraint.AvoidClashes c -> 0;
+          case XhsttConstraint.AvoidClashes c ->
+              c.resources().stream().filter(this::heldByTypeOnly).count();
           case XhsttConstraint.AssignResource c ->
               c.events().stream()
                   .filter(e -> open(e, c.role()) && !c.role().equals(keptRole.get(e)))
@@ -387,19 +401,46 @@ public final class XhsttImport {
       dropped.add(
           new Dropped(
               header.id(),
-              constraint.getClass().getSimpleName() + "Constraint",
+              elementName(constraint),
               header.required(),
               header.weight(),
               Math.toIntExact(points)));
     }
   }
 
+  /** Whether some event preassigns this Room without preassigning every Room of its type. */
+  private boolean heldByTypeOnly(String resource) {
+    String type = roomTypes.get(resource);
+    if (type == null) {
+      return false;
+    }
+    List<String> ofType =
+        roomTypes.keySet().stream().filter(r -> roomTypes.get(r).equals(type)).toList();
+    return instance.events().values().stream()
+        .map(e -> e.resources().stream().map(XhsttInstance.EventResource::resource).toList())
+        .anyMatch(held -> held.contains(resource) && !held.containsAll(ofType));
+  }
+
+  private static String elementName(XhsttConstraint constraint) {
+    return switch (constraint) {
+      case XhsttConstraint.AssignResource c -> "AssignResourceConstraint";
+      case XhsttConstraint.AssignTime c -> "AssignTimeConstraint";
+      case XhsttConstraint.SplitEvents c -> "SplitEventsConstraint";
+      case XhsttConstraint.PreferResources c -> "PreferResourcesConstraint";
+      case XhsttConstraint.SpreadEvents c -> "SpreadEventsConstraint";
+      case XhsttConstraint.AvoidClashes c -> "AvoidClashesConstraint";
+      case XhsttConstraint.AvoidUnavailableTimes c -> "AvoidUnavailableTimesConstraint";
+      case XhsttConstraint.ClusterBusyTimes c -> "ClusterBusyTimesConstraint";
+      case XhsttConstraint.LimitBusyTimes c -> "LimitBusyTimesConstraint";
+    };
+  }
+
   /** Only a Teacher's hard unavailability is expressed; a resource no event uses is never busy. */
   private boolean dropsUnavailability(String resource, XhsttConstraint.Header header) {
     boolean teacher = problem.teacher(resource).isPresent();
-    boolean constrained =
+    boolean classOrRoom =
         problem.studentSet(resource).isPresent() || problem.room(resource).isPresent();
-    return constrained || (teacher && !header.required());
+    return classOrRoom || (teacher && !header.required());
   }
 
   private boolean open(String event, String role) {

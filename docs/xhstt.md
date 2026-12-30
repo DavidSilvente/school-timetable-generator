@@ -31,7 +31,10 @@ Rooms; the extra ones come from preassigned rooms:
   unavailable times.
 - **Preassigned GIM1 and GIM2** (`Event360`) must keep the solver from giving
   those Rooms away. Each is held by a placeholder Lesson with its own Teacher
-  and Class group, in a Simultaneous block with the event.
+  and Class group, in a Simultaneous block with the event. A placeholder takes
+  any Room of the type, which is exact here because `Event360` preassigns both
+  gyms; an event preassigning only some Rooms of a type has them listed as
+  dropped from AvoidClashes.
 
 The import lists what it drops, with the number of points of application, and
 rejects shapes it cannot map at all (a resource without a required

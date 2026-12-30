@@ -238,6 +238,25 @@ class XhsttImportTest {
     assertThat(problem.blocks())
         .extracting(SimultaneousBlock::lessonIds)
         .containsExactly(List.of("A", "A~G2"));
+    // The placeholder may take G1 and leave G2 to another event, so G2 cannot count as expressed.
+    assertThat(imported.dropped())
+        .containsExactly(new XhsttImport.Dropped("clashes", "AvoidClashesConstraint", true, 1, 1));
+  }
+
+  @Test
+  void holdsEveryRoomOfATypeWithoutDroppingAnything() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                List.of(
+                    event("A", 1, pre("C1"), pre("T1"), pre("G1"), pre("G2")),
+                    event("B", 1, pre("C2"), pre("T2"), open("Gym"))),
+                new XhsttConstraint.PreferResources(hard("gyms"), ALL, Set.of("G1", "G2"), "Gym")));
+
+    assertThat(imported.problem().blocks())
+        .extracting(SimultaneousBlock::lessonIds)
+        .containsExactly(List.of("A", "A~G1", "A~G2"));
+    assertThat(imported.dropped()).isEmpty();
   }
 
   @Test

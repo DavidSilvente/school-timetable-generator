@@ -23,7 +23,7 @@ Non-goals (phase 1): new model constraints (phase 2), importing XHSTT through th
 
 - T1 S3–S6 reader + evaluator, validated on the shipped FET solution. Route: worker. Risk: item 2 (parsing untrusted XML). Commit: `feat(engine): read XHSTT instances and evaluate their cost` ✓ (RED xhsttTest 6/6, unit 23/23; GREEN all; reproduces all 5 shipped solutions: FET 3/5966, Lectio 0/357, 0/336, Lectio 2016 0/335, Dudek 2026 0/335; `./gradlew check` BUILD SUCCESSFUL)
 - T1b L5 review follow-ups (timeout, preassigned-role test, evaluation work bound for all 9 constraint types, S5 regression tests). Route: worker. Commit: `fix(engine): bound XHSTT evaluation work and download time` ✓ (RED SpreadEvents 1/30, role branch 1/15 with branch removed, other 8 types 8/23; GREEN; `./gradlew check` and `xhsttTest` BUILD SUCCESSFUL)
-- T2b L9 review follow-ups. Route: worker. Commit: `refactor(engine): pin the SpainSchool mapping and clarify XhsttImport`
+- T2b L9 review follow-ups. Route: worker. Commit: `refactor(engine): pin the SpainSchool mapping and clarify XhsttImport` ✓ (RED partial-room case 1/9; GREEN; `check`, `xhsttTest`, `xhsttRun` BUILD SUCCESSFUL, same 19 dropped and 33 → 1)
 - T2 S7–S9 mapping, run, report, PRD/docs. Route: worker. Commit: `feat(engine): solve the XHSTT SpainSchool hard subset` ✓ (RED XhsttImportTest 8/8; GREEN; `./gradlew check`, `xhsttRun`, `xhsttTest` BUILD SUCCESSFUL)
 
 ## Log
