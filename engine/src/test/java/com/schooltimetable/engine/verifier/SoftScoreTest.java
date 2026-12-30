@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.verifier;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static com.schooltimetable.engine.verifier.EntityKind.CLASS_GROUP;
 import static com.schooltimetable.engine.verifier.EntityKind.LESSON;
@@ -336,5 +337,32 @@ class SoftScoreTest {
     assertThat(score.total(CHANGES)).isEqualTo(7);
     assertThat(score(everyPenalty(2, 3, 5, 7), at("L1", 1, 0, 2), at("L1", 0, 0, 0)))
         .isEqualTo(score);
+  }
+
+  @Test
+  void aSessionWithAnyChangedRoleRoomCountsOnce() {
+    ProblemBuilder builder =
+        problem()
+            .teacher("T")
+            .classGroup("G", 20)
+            .room("gym1", 30, "gym")
+            .room("gym2", 30, "gym")
+            .room("court1", 30, "court")
+            .room("court2", 30, "court")
+            .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "court"))
+            .weights(0, 0, 0, 7)
+            .reference(atRooms("L", 0, 0, 0, "gym1", "court1"));
+
+    assertThat(changes(builder, atRooms("L", 0, 0, 0, "gym1", "court1"))).isZero();
+    assertThat(changes(builder, atRooms("L", 0, 0, 0, "gym1", "court2"))).isEqualTo(7);
+    assertThat(changes(builder, atRooms("L", 0, 0, 0, "gym2", "court2"))).isEqualTo(7);
+    builder.reference(atRooms("L", 0, 0, 0, "gym1"));
+    assertThat(changes(builder, atRooms("L", 0, 0, 0, "gym1", "court2"))).isZero();
+  }
+
+  private static long changes(ProblemBuilder builder, Assignment assignment) {
+    return TimetableVerifier.verify(builder.build(), new Timetable(List.of(assignment)))
+        .softScore()
+        .total(SoftConstraint.CHANGES);
   }
 }

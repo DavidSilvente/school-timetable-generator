@@ -16,6 +16,7 @@ import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -53,6 +54,23 @@ public final class ProblemBuilder {
   public static Assignment at(String lessonId, int index, int day, int period, String roomId) {
     return new Assignment(
         new SessionId(lessonId, index), new Slot(day, period), Optional.of(roomId));
+  }
+
+  /** An Assignment with one Room per role. */
+  public static Assignment atRooms(
+      String lessonId, int index, int day, int period, String... roomIds) {
+    return new Assignment(new SessionId(lessonId, index), new Slot(day, period), List.of(roomIds));
+  }
+
+  /** A Pin fixing Rooms by role; a null leaves its role free. */
+  public ProblemBuilder pinRooms(
+      String lessonId, int index, int day, int period, String... roomIds) {
+    pins.add(
+        new Pin(
+            new SessionId(lessonId, index),
+            new Slot(day, period),
+            Arrays.stream(roomIds).map(Optional::ofNullable).toList()));
+    return this;
   }
 
   public ProblemBuilder grid(TimeGrid value) {
@@ -117,6 +135,15 @@ public final class ProblemBuilder {
       String roomType) {
     return lesson(
         new Lesson(id, "subject-" + id, teacherIds, studentSetIds, lengths, Optional.of(roomType)));
+  }
+
+  public ProblemBuilder lesson(
+      String id,
+      List<String> teacherIds,
+      List<String> studentSetIds,
+      List<Integer> lengths,
+      List<String> roomTypes) {
+    return lesson(new Lesson(id, "subject-" + id, teacherIds, studentSetIds, lengths, roomTypes));
   }
 
   public ProblemBuilder lesson(Lesson lesson) {

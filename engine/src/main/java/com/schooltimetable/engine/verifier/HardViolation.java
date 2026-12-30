@@ -23,7 +23,7 @@ import java.util.Optional;
  *   <tr><td>H5 Teacher unavailable<td>the Teacher<td>the occupied unavailable Slot
  *   <tr><td>H6 Room capacity<td>the Room<td>the assigned start
  *   <tr><td>H7 Room type<td>the assigned Room, if any<td>the assigned start
- *   <tr><td>H8 Pin<td>the Pin's Room, if any<td>the Pin's start (the assigned values are in the
+ *   <tr><td>H8 Pin<td>the Pin's Rooms, if any<td>the Pin's start (the assigned values are in the
  *       Timetable)
  *   <tr><td>H9 Block<td>the Block<td>empty
  *   <tr><td>H10 Session fit<td>none<td>the assigned start
