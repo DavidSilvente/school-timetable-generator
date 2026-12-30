@@ -18,6 +18,7 @@ import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
@@ -65,6 +66,7 @@ final class TimetableModel {
     addGaps();
     addSpread();
     addUndesiredSlots();
+    problem.teachers().forEach(this::addLimits);
     addReference();
     problem.reference().or(() -> warmStart).ifPresent(this::addHints);
     model.minimize(objective);
@@ -74,7 +76,7 @@ final class TimetableModel {
     return model;
   }
 
-  /** The weighted S1–S4 sum as an expression, to read it from a solution. */
+  /** The weighted S1–S6 sum as an expression, to read it from a solution. */
   LinearArgument objective() {
     return objective;
   }
@@ -188,7 +190,7 @@ final class TimetableModel {
     }
   }
 
-  // S1–S4. Auxiliary variables are defined by equivalence, not bounded from one side, so that the
+  // S1–S6. Auxiliary variables are defined by equivalence, not bounded from one side, so that the
   // objective equals the Verifier's score also when optimality is not proved.
 
   private void addGaps() {
@@ -317,6 +319,44 @@ final class TimetableModel {
     Set<String> overlapping = new TreeSet<>();
     variables.cohorts(group).forEach(overlapping::addAll);
     return overlapping;
+  }
+
+  /**
+   * H11, H12, S5 and S6. H1 is an AtMostOne here, so the occupancy literals of a Day add up to its
+   * busy Periods.
+   */
+  private void addLimits(Teacher teacher) {
+    if (teacher.limits().isEmpty()) {
+      return;
+    }
+    List<LinearExpr> periods = new ArrayList<>();
+    List<BoolVar> days = new ArrayList<>();
+    for (List<List<BoolVar>> day : variables.occupancyByDay(teacher)) {
+      List<BoolVar> literals = day.stream().flatMap(List::stream).toList();
+      periods.add(SessionVariables.sum(literals));
+      days.add(literals.isEmpty() ? never : variables.anyOf(literals));
+    }
+    for (TeacherLimit limit : teacher.limits()) {
+      switch (limit.kind()) {
+        case DAYS -> addMaximum(limit, SessionVariables.sum(days), days.size());
+        case PERIODS_PER_DAY ->
+            periods.forEach(load -> addMaximum(limit, load, grid.periodCount()));
+      }
+    }
+  }
+
+  private void addMaximum(TeacherLimit limit, LinearExpr value, int most) {
+    if (limit.isHard()) {
+      model.addLessOrEqual(value, limit.maximum());
+      return;
+    }
+    IntVar excess = model.newIntVar(0, most, "excess of " + limit);
+    model.addMaxEquality(
+        excess,
+        new LinearArgument[] {
+          LinearExpr.newBuilder().add(value).add(-limit.maximum()), LinearExpr.constant(0)
+        });
+    objective.addTerm(excess, limit.weight().getAsInt());
   }
 
   /** The S4 term: changes against the Reference timetable. */

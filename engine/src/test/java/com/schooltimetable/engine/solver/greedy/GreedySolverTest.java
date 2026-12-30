@@ -11,6 +11,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
@@ -221,6 +222,67 @@ class GreedySolverTest {
     SolveResult result = new GreedySolver().solve(problem, new SolveOptions(Duration.ofSeconds(5)));
 
     assertThat(result.timetable().orElseThrow().assignments()).containsExactly(at("L", 0, 0, 2));
+  }
+
+  /** The first Day is cheapest in its first Period only. */
+  private static ProblemBuilder twoSessions(TeacherLimit limit) {
+    Set<Slot> laterOnMonday =
+        Set.of(new Slot(0, 1), new Slot(0, 2), new Slot(0, 3), new Slot(0, 4), new Slot(0, 5));
+    return problem()
+        .teacher(
+            new Teacher(
+                "ana",
+                "ana",
+                Set.of(),
+                Set.of(),
+                List.of(new UndesiredSet(laterOnMonday, 5)),
+                List.of(limit)))
+        .classGroup("1A", 25)
+        .lesson("math", "ana", "1A", 1, 1);
+  }
+
+  @Test
+  void staysWithinASoftMaximumOfDaysWhenThatIsCheaper() {
+    Problem problem = twoSessions(TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1, 100)).build();
+
+    assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 0, 1));
+  }
+
+  @Test
+  void staysWithinAHardMaximumOfDays() {
+    Problem problem = twoSessions(TeacherLimit.hard(TeacherLimit.Kind.DAYS, 1)).build();
+
+    assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 0, 1));
+  }
+
+  @Test
+  void movesToAnotherDayForASoftOrHardDailyMaximum() {
+    for (TeacherLimit limit :
+        List.of(
+            TeacherLimit.soft(TeacherLimit.Kind.PERIODS_PER_DAY, 1, 100),
+            TeacherLimit.hard(TeacherLimit.Kind.PERIODS_PER_DAY, 1))) {
+      Problem problem =
+          problem()
+              .teacher(new Teacher("ana", "ana", Set.of(), Set.of(), List.of(), List.of(limit)))
+              .classGroup("1A", 25)
+              .lesson("math", "ana", "1A", 1, 1)
+              .build();
+
+      assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 1, 0));
+    }
+  }
+
+  @Test
+  void isUnknownWhenAHardLimitLeavesNoStart() {
+    TeacherLimit noDays = TeacherLimit.hard(TeacherLimit.Kind.DAYS, 0);
+    Problem problem =
+        problem()
+            .teacher(new Teacher("ana", "ana", Set.of(), Set.of(), List.of(), List.of(noDays)))
+            .classGroup("1A", 25)
+            .lesson("math", "ana", "1A", 1)
+            .build();
+
+    assertUnknown(solve(problem));
   }
 
   @Test
