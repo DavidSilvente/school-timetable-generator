@@ -134,6 +134,27 @@ class ProblemTest {
   }
 
   @Test
+  void rejectsAnUndesiredSetItCannotScore() {
+    UndesiredSet outside = new UndesiredSet(Set.of(new Slot(0, 6)), 1);
+    Teacher teacher = new Teacher("T9", "T9", Set.of(), Set.of(), List.of(outside));
+    StudentGroup group =
+        new StudentGroup("G9", "G9", 10, Optional.empty(), Optional.empty(), List.of(outside));
+
+    assertThatThrownBy(() -> ProblemBuilder.problem().teacher(teacher).build())
+        .isInstanceOf(InvalidProblemException.class)
+        .hasMessageContaining("Teacher T9");
+    assertThatThrownBy(() -> ProblemBuilder.problem().studentSet(group).build())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Student set G9");
+    assertThatThrownBy(() -> new UndesiredSet(Set.of(), 0))
+        .hasMessageContaining("weight must be positive");
+    assertThatThrownBy(() ->
+            new StudentGroup(
+                "S9", "S9", 10, Optional.of("G1"), Optional.of("lab"), List.of(outside)))
+        .hasMessageContaining("Subgroup S9");
+  }
+
+  @Test
   void rejectsUndesiredSlotOutsideTheGrid() {
     Teacher teacher = new Teacher("T9", "T9", Set.of(), Set.of(new Slot(0, 6)));
 

@@ -201,9 +201,7 @@ final class TimetableModel {
     }
     for (StudentGroup group : problem.studentSets()) {
       if (group.isClassGroup()) {
-        Set<String> overlapping = new TreeSet<>();
-        variables.cohorts(group).forEach(overlapping::addAll);
-        addGaps(variables.attendedBy(overlapping), weight);
+        addGaps(variables.attendedBy(overlapping(group)), weight);
       }
     }
   }
@@ -281,20 +279,44 @@ final class TimetableModel {
   }
 
   private void addUndesiredSlots() {
-    int weight = problem.weights().undesiredSlots();
-    if (weight == 0) {
-      return;
-    }
+    int global = problem.weights().undesiredSlots();
     for (Teacher teacher : problem.teachers()) {
       for (Vars v : variables.taughtBy(teacher)) {
         v.occupancy()
             .forEach((slot, literals) -> {
-              if (teacher.undesired().contains(slot)) {
+              long weight = teacher.undesiredWeight(slot, global);
+              if (weight > 0) {
                 literals.forEach(x -> objective.addTerm(x, weight));
               }
             });
       }
     }
+    for (StudentGroup group : problem.studentSets()) {
+      if (!group.undesiredSets().isEmpty()) {
+        addUndesiredSets(group);
+      }
+    }
+  }
+
+  /** A Class group pays once per occupied Slot, however many of its Subgroups are in it. */
+  private void addUndesiredSets(StudentGroup group) {
+    List<Vars> sessions = variables.attendedBy(overlapping(group));
+    for (int day = 0; day < grid.dayCount(); day++) {
+      for (int period = 0; period < grid.periodCount(); period++) {
+        Slot slot = new Slot(day, period);
+        long weight = group.undesiredWeight(slot);
+        if (weight > 0) {
+          objective.addTerm(busy(sessions, slot), weight);
+        }
+      }
+    }
+  }
+
+  /** The ids of every Student set sharing a cohort with the Class group. */
+  private Set<String> overlapping(StudentGroup group) {
+    Set<String> overlapping = new TreeSet<>();
+    variables.cohorts(group).forEach(overlapping::addAll);
+    return overlapping;
   }
 
   /** The S4 term: changes against the Reference timetable. */

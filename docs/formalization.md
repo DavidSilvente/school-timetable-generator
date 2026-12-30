@@ -20,8 +20,9 @@ model, and its Soft score equals the objective value.
 | $P = \{1,\dots,n\}$ | Periods, in order; the same for every Day |
 | $B \subseteq P$ | Periods followed by a Break |
 | $Q = D \times P$ | Slots |
-| $T$ | Teachers; $U_t \subseteq Q$ unavailable and $N_t \subseteq Q$ undesired Slots of $t$ |
+| $T$ | Teachers; $U_t \subseteq Q$ unavailable Slots of $t$ |
 | $G$ | Class groups; $\mathit{size}_a$ size of Student set $a$ |
+| $\mathcal{N}_e$, $e \in T \cup G$ | Undesired sets $(N, v)$ of $e$: Slots $N \subseteq Q$ and weight $v \in \mathbb{N}$ (S3) |
 | $\Delta_g$ | Divisions of Class group $g$; each $\delta \in \Delta_g$ is a set of Subgroups |
 | $R$ | Rooms; $\mathit{cap}_r$ capacity, $\mathit{type}_r$ Room type |
 | $L$ | Lessons |
@@ -33,7 +34,7 @@ model, and its Soft score equals the objective value.
 | $\mathcal{B}$ | Simultaneous blocks; each a set of Lessons |
 | $\pi_s = (\tau^\pi_s, \rho^\pi_s)$ | Pin of $s$: starting Slot, optional Room |
 | $\alpha_s = (\tau^\alpha_s, r^\alpha_s)$ | Assignment of $s$ in the Reference timetable, if any |
-| $w_1,\dots,w_4 \in \mathbb{N}$ | Soft weights of S1–S4 |
+| $w_1,\dots,w_4 \in \mathbb{N}$ | Soft weights of S1–S4; $w_3$ weighs the plain undesired Slots of the Teachers |
 
 ### Cohorts (ADR-0003)
 
@@ -123,8 +124,16 @@ Subgroup-level gaps are not counted in v1.
 $c_{l,d} = \sum_{s \in l} \sum_{p} x_{s,d,p}$; excess
 $e_{l,d} \ge c_{l,d} - 1$, $e_{l,d} \ge 0$. A Double period counts once.
 
-**S3 Undesired slots.** $u = \sum_{t} \sum_{s : t \in T_s} \sum_{(d,q) \in N_t} y_{s,d,q}$:
-one point per Teacher and occupied undesired Period.
+**S3 Undesired slots.** Each Teacher and Class group carries 0 or more
+Undesired sets $(N, v)$, each with its own positive weight. The plain undesired
+Slots of a Teacher are one more set, weighing the Soft weight $w_3$.
+
+$$u = \sum_{t \in T} \sum_{(N,v) \in \mathcal{N}_t} v \sum_{s : t \in T_s} \sum_{(d,q) \in N} y_{s,d,q} \; + \sum_{g \in G} \sum_{(N,v) \in \mathcal{N}_g} v \sum_{(d,q) \in N} b_{g,d,q}$$
+
+A Teacher Period counts per Session occupying it (at most one by H1). A Class
+group Period counts once when any Session covering a cohort of the group
+occupies it ($b_{g,d,q}$ of S1), however many Subgroups are taught in it.
+Subgroups carry no Undesired sets.
 
 **S4 Changes.** For each Session with a Reference assignment:
 $m_s \ge 1 - x_{s,\tau^\alpha_s}$ and, when $s \in S^R$ and the reference has
@@ -133,7 +142,7 @@ $m_s = 1$. Sessions without a Reference assignment cost nothing.
 
 **Objective.**
 
-$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + w_3\, u + w_4 \sum_s m_s$$
+$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + u + w_4 \sum_s m_s$$
 
 All terms are integers. Hard constraints are constraints, not penalties, so
 there is no hard score level (ADR-0001).

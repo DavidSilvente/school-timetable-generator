@@ -13,6 +13,7 @@ import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.model.UndesiredSet;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -39,7 +40,10 @@ import java.util.stream.IntStream;
  */
 public final class XhsttImport {
 
-  /** The weight of S2 when a hard SpreadEvents maps to it; no other Soft constraint competes. */
+  /**
+   * The weight of S2 when a hard SpreadEvents maps to it, well above the weight of any one soft
+   * constraint mapped; S2 stays soft.
+   */
   public static final int SPREAD_WEIGHT = 1000;
 
   private static final String CLASS = "Class";
@@ -300,7 +304,7 @@ public final class XhsttImport {
         if (roomTypes.containsKey(id)) {
           held.add(id);
         } else if (instance.resources().get(id).type().equals(CLASS)) {
-          classes.put(id, StudentGroup.classGroup(id, 1));
+          classes.put(id, classGroup(id));
           attending.add(id);
         } else {
           teachers.put(id, teacher(id));
@@ -354,12 +358,36 @@ public final class XhsttImport {
   }
 
   private Teacher teacher(String id) {
-    Set<Slot> closed = new HashSet<>();
-    for (String time : requiredUnavailableTimes.getOrDefault(id, Set.of())) {
-      int index = instance.times().indexOf(time);
-      closed.add(new Slot(index / periods, index % periods));
+    Set<Slot> closed = slots(requiredUnavailableTimes.getOrDefault(id, Set.of()));
+    return new Teacher(id, id, closed, Set.of(), undesiredSets(id));
+  }
+
+  private StudentGroup classGroup(String id) {
+    return new StudentGroup(id, id, 1, Optional.empty(), Optional.empty(), undesiredSets(id));
+  }
+
+  /** One set per soft AvoidUnavailableTimes naming the resource; weight 0 costs nothing. */
+  private List<UndesiredSet> undesiredSets(String resource) {
+    List<UndesiredSet> sets = new ArrayList<>();
+    for (XhsttConstraint constraint : instance.constraints()) {
+      if (constraint instanceof XhsttConstraint.AvoidUnavailableTimes c
+          && !c.header().required()
+          && c.header().weight() > 0) {
+        c.resources().stream()
+            .filter(resource::equals)
+            .forEach(r -> sets.add(new UndesiredSet(slots(c.times()), c.header().weight())));
+      }
     }
-    return new Teacher(id, id, closed, Set.of());
+    return sets;
+  }
+
+  private Set<Slot> slots(Set<String> times) {
+    Set<Slot> slots = new HashSet<>();
+    for (String time : times) {
+      int index = instance.times().indexOf(time);
+      slots.add(new Slot(index / periods, index % periods));
+    }
+    return slots;
   }
 
   private void report(XhsttConstraint constraint) {
@@ -435,12 +463,13 @@ public final class XhsttImport {
     };
   }
 
-  /** Only a Teacher's hard unavailability is expressed; a resource no event uses is never busy. */
+  /**
+   * Teachers express hard and soft unavailability, Class groups soft only; a resource no event uses
+   * is never busy.
+   */
   private boolean dropsUnavailability(String resource, XhsttConstraint.Header header) {
-    boolean teacher = problem.teacher(resource).isPresent();
-    boolean classOrRoom =
-        problem.studentSet(resource).isPresent() || problem.room(resource).isPresent();
-    return classOrRoom || (teacher && !header.required());
+    return problem.room(resource).isPresent()
+        || (header.required() && problem.studentSet(resource).isPresent());
   }
 
   private boolean open(String event, String role) {

@@ -87,17 +87,22 @@ final class PartialTimetable {
       gaps -= gaps(busy);
       for (Slot slot : grid.occupied(start, session.length())) {
         busy[slot.period()]++;
-        if (problem.teacher(teacherId).orElseThrow().undesired().contains(slot)) {
-          undesired++;
-        }
+        undesired +=
+            problem
+                .teacher(teacherId)
+                .orElseThrow()
+                .undesiredWeight(slot, problem.weights().undesiredSlots());
       }
       gaps += gaps(busy);
     }
     for (String groupId : classGroups(session.lesson())) {
       int[] busy = busy(classGroupBusy, groupId)[day];
       gaps -= gaps(busy);
+      StudentGroup group = problem.studentSet(groupId).orElseThrow();
       for (Slot slot : grid.occupied(start, session.length())) {
-        busy[slot.period()]++;
+        if (busy[slot.period()]++ == 0) {
+          undesired += group.undesiredWeight(slot);
+        }
       }
       gaps += gaps(busy);
     }
@@ -106,7 +111,7 @@ final class PartialTimetable {
     }
     return problem.weights().gaps() * gaps
         + problem.weights().spread() * spread
-        + problem.weights().undesiredSlots() * undesired
+        + undesired
         + problem.weights().changes() * (changed(session, assignment) ? 1L : 0L);
   }
 

@@ -15,6 +15,7 @@ import com.schooltimetable.engine.model.SoftWeights;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -136,8 +137,6 @@ class XhsttImportTest {
             instance(
                 plainEvents(),
                 unavailable(hard("classOff"), "C1", "Tue2"),
-                unavailable(soft("lastHour"), "C2", "Mon2"),
-                unavailable(soft("teacherWish"), "T1", "Mon1"),
                 new XhsttConstraint.ClusterBusyTimes(
                     soft("cluster"), List.of("T1", "T2"), List.of("Mon", "Tue"), 0, 1),
                 new XhsttConstraint.LimitBusyTimes(
@@ -154,14 +153,42 @@ class XhsttImportTest {
             XhsttImport.Dropped::points)
         .containsExactly(
             tuple("classOff", "AvoidUnavailableTimesConstraint", true, 1, 1),
-            tuple("lastHour", "AvoidUnavailableTimesConstraint", false, 5, 1),
-            tuple("teacherWish", "AvoidUnavailableTimesConstraint", false, 5, 1),
             tuple("cluster", "ClusterBusyTimesConstraint", false, 5, 2),
             tuple("limit", "LimitBusyTimesConstraint", false, 5, 1),
             tuple("softSpread", "SpreadEventsConstraint", false, 5, 2),
             tuple("doubles", "SplitEventsConstraint", true, 1, 2));
     assertThat(imported.problem().teachers().getFirst().unavailable()).isEmpty();
     assertThat(imported.problem().weights()).isEqualTo(SoftWeights.NONE);
+  }
+
+  @Test
+  void mapsSoftUnavailabilityToUndesiredSetsWithTheConstraintWeight() {
+    List<XhsttInstance.Event> events =
+        List.of(
+            event("A", 2, pre("C1"), pre("T1")), event("B", 1, pre("C2"), pre("T1"), pre("P1")));
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                events,
+                unavailable(new XhsttConstraint.Header("lastHour", false, 100), "C2", "Mon2"),
+                unavailable(soft("classWish"), "C2", "Mon2", "Tue2"),
+                unavailable(soft("teacherWish"), "T1", "Mon1"),
+                unavailable(soft("pistaWish"), "P1", "Tue1"),
+                unavailable(new XhsttConstraint.Header("free", false, 0), "C1", "Mon1")));
+
+    assertThat(imported.dropped()).isEmpty();
+    Problem problem = imported.problem();
+    assertThat(problem.studentSet("C1").orElseThrow().undesiredSets()).isEmpty();
+    assertThat(problem.studentSet("C2").orElseThrow().undesiredSets())
+        .containsExactly(
+            new UndesiredSet(Set.of(new Slot(0, 1)), 100),
+            new UndesiredSet(Set.of(new Slot(0, 1), new Slot(1, 1)), 5));
+    assertThat(problem.teacher("T1").orElseThrow().undesiredSets())
+        .containsExactly(new UndesiredSet(Set.of(new Slot(0, 0)), 5));
+    assertThat(problem.teacher("T1").orElseThrow().unavailable()).isEmpty();
+    // A preassigned room that is never assigned is a Teacher, so it is mapped as one.
+    assertThat(problem.teacher("P1").orElseThrow().undesiredSets())
+        .containsExactly(new UndesiredSet(Set.of(new Slot(1, 0)), 5));
   }
 
   @Test
