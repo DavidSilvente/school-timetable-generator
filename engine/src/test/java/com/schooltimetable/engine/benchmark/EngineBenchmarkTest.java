@@ -41,7 +41,10 @@ class EngineBenchmarkTest {
   void greedyAgainstCpSatOnSyntheticInstances() throws IOException {
     String loadBefore = loadAverage();
     for (Size size : Size.values()) {
-      int[] limits = size == Size.REFERENCE ? new int[] {1, 5, 15, 60} : new int[] {1, 5, 10};
+      int[] limits =
+          size == Size.SMALL || size == Size.MEDIUM
+              ? new int[] {1, 5, 10}
+              : new int[] {1, 5, 15, 60};
       for (long seed : SEEDS) {
         Problem problem = SyntheticInstances.generate(size, seed).problem();
         instances.add(describe(size, seed, problem));
