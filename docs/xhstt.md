@@ -57,11 +57,17 @@ AvoidClashes, rooms that would need two Room types, days of unequal length).
 | SpreadEvents `TWT_100` / `TWT_95` | soft 10 / 10 | dropped | 4 / 2 groups |
 | SpreadEvents `95_2` / `50_3` / `80_3` / `100_3` | soft 5 / 1 / 3 / 10 | dropped | 49 / 4 / 2 / 70 groups |
 | AvoidUnavailableTimes `last-hour` (classes) | soft 100 | expressed (S3, one Undesired set of weight 100 per class) | — |
-| ClusterBusyTimes (6 constraints) | soft 100 | dropped | 1 resource each |
-| LimitBusyTimes (≤ 6 a day) | soft 100 | dropped | 66 teachers |
+| ClusterBusyTimes (6 constraints) | soft 100 | expressed (S5, one maximum of days of weight 100 per teacher) | — |
+| LimitBusyTimes (≤ 6 a day) | soft 100 | expressed (S6, a daily maximum of weight 100 on 66 teachers) | — |
 
-In total 18 of 79 constraints are dropped, 369 points: 2 of the 62 hard ones
-and 16 of the 17 soft ones.
+In total 11 of 79 constraints are dropped, 297 points: 2 of the 62 hard ones
+and 9 of the 17 soft ones.
+
+**Busy-time limits as Teacher limits.** A ClusterBusyTimes or LimitBusyTimes
+maps when its time groups are the Days, each once, and it has no minimum: its
+Linear cost is then the S5 or S6 deviation times its weight. A required one
+becomes a hard limit (H11, H12). On a Class group or a Room, or in any other
+shape, it is dropped.
 
 **Soft AvoidUnavailableTimes as S3.** On a class or a teacher it becomes an
 Undesired set with the constraint's weight; on a Room it is dropped, as is a
@@ -149,8 +155,9 @@ remains, by what each would recover, infeasibility first:
    left, and the cause of the infeasibility of 3–7.
 2. **SpreadEvents over groups of events and sets of days**, with minimum and
    maximum (about 3800–4000, of which `links` 2300–2700).
-3. **ClusterBusyTimes**: a maximum number of days per Teacher (900).
-4. **A daily maximum of periods per Teacher** (PRD D3): costs 0 in these runs,
-   but nothing stops the other terms from pushing a Teacher above it.
 
-The soft ones need a weight per constraint: today only S3 has one.
+Wave 2 did the Teacher limits, which express ClusterBusyTimes (a maximum of
+days, 900 before) and LimitBusyTimes (a daily maximum, PRD D3).
+
+The soft ones need a weight per constraint: today only S3 and the Teacher
+limits have one.

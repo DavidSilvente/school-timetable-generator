@@ -14,8 +14,11 @@ import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
+import com.schooltimetable.engine.verifier.SoftConstraint;
+import com.schooltimetable.engine.verifier.SoftScore;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -138,7 +141,7 @@ class XhsttImportTest {
                 plainEvents(),
                 unavailable(hard("classOff"), "C1", "Tue2"),
                 new XhsttConstraint.ClusterBusyTimes(
-                    soft("cluster"), List.of("T1", "T2"), List.of("Mon", "Tue"), 0, 1),
+                    soft("cluster"), List.of("T1", "T2"), List.of("Mon", "Tue"), 1, 1),
                 new XhsttConstraint.LimitBusyTimes(
                     soft("limit"), List.of("T1"), List.of("Mon"), 0, 1),
                 spread(soft("softSpread"), List.of("A", "B"), "Mon", "Tue"),
@@ -239,6 +242,88 @@ class XhsttImportTest {
           .containsExactly(constraint.header().id());
       assertThat(imported.problem().weights().spread()).isZero();
     }
+  }
+
+  private static XhsttConstraint maxDays(
+      XhsttConstraint.Header header, int maximum, String... resources) {
+    return new XhsttConstraint.ClusterBusyTimes(
+        header, List.of(resources), List.of("Mon", "Tue"), 0, maximum);
+  }
+
+  private static XhsttConstraint maxPerDay(
+      XhsttConstraint.Header header, int maximum, String... resources) {
+    return new XhsttConstraint.LimitBusyTimes(
+        header, List.of(resources), List.of("Tue", "Mon"), 0, maximum);
+  }
+
+  @Test
+  void mapsBusyTimeLimitsOnTeachersWithTheirWeights() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                maxDays(soft("cluster"), 1, "T1", "T2"),
+                maxPerDay(new XhsttConstraint.Header("limit", false, 100), 1, "T1"),
+                maxPerDay(hard("cap"), 2, "T1"),
+                maxDays(new XhsttConstraint.Header("free", false, 0), 0, "T1")));
+
+    assertThat(imported.problem().teacher("T1").orElseThrow().limits())
+        .containsExactly(
+            TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1, 5),
+            TeacherLimit.soft(TeacherLimit.Kind.PERIODS_PER_DAY, 1, 100),
+            TeacherLimit.hard(TeacherLimit.Kind.PERIODS_PER_DAY, 2));
+    // T2 teaches nothing, so it is never busy and no maximum can cost it.
+    assertThat(imported.dropped()).isEmpty();
+  }
+
+  @Test
+  void dropsBusyTimeLimitsItCannotExpress() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                maxDays(soft("onClass"), 1, "C1", "T1"),
+                new XhsttConstraint.LimitBusyTimes(
+                    soft("someTimes"), List.of("T1"), List.of("Mon", "firsts"), 0, 1),
+                new XhsttConstraint.ClusterBusyTimes(
+                    soft("oneDay"), List.of("T1"), List.of("Mon"), 0, 1),
+                new XhsttConstraint.LimitBusyTimes(
+                    soft("atLeast"), List.of("T1"), List.of("Mon", "Tue"), 1, 2)));
+
+    assertThat(imported.dropped())
+        .extracting(XhsttImport.Dropped::constraint, XhsttImport.Dropped::points)
+        .containsExactly(
+            tuple("onClass", 1), tuple("someTimes", 1), tuple("oneDay", 1), tuple("atLeast", 1));
+    assertThat(imported.problem().teacher("T1").orElseThrow().limits())
+        .containsExactly(TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1, 5));
+  }
+
+  @Test
+  void scoresEachBusyTimeLimitAsTheEvaluatorDoes() {
+    XhsttInstance instance =
+        instance(
+            plainEvents(),
+            maxDays(new XhsttConstraint.Header("cluster", false, 7), 1, "T1"),
+            maxPerDay(new XhsttConstraint.Header("limit", false, 3), 1, "T1"));
+    XhsttImport imported = XhsttImport.of(instance);
+    // T1 is busy twice on Monday and once on Tuesday.
+    Timetable timetable =
+        new Timetable(
+            List.of(
+                new Assignment(new SessionId("A", 0), new Slot(0, 0), Optional.empty()),
+                new Assignment(new SessionId("A", 1), new Slot(0, 1), Optional.empty()),
+                new Assignment(new SessionId("B", 0), new Slot(1, 0), Optional.empty())));
+    SoftScore score = TimetableVerifier.verify(imported.problem(), timetable).softScore();
+
+    XhsttCost cost = XhsttEvaluator.evaluate(instance, imported.solution(timetable));
+
+    assertThat(cost.constraints())
+        .filteredOn(c -> c.id().equals("cluster") || c.id().equals("limit"))
+        .extracting(XhsttCost.ConstraintCost::cost)
+        .containsExactly(
+            score.total(SoftConstraint.TEACHER_MAX_DAYS),
+            score.total(SoftConstraint.TEACHER_MAX_PERIODS))
+        .containsExactly(7L, 3L);
   }
 
   private static List<XhsttInstance.Event> twoRoomEvents() {

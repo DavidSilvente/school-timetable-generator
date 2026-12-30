@@ -69,6 +69,8 @@ XHSTT-ITC2011 instance) and are explicit design decisions:
 | H8 | Pinned sessions keep their period (and room, if pinned). |
 | H9 | All sessions of a simultaneous block share the same period. |
 | H10 | A double-period session occupies two consecutive periods of the same day, not separated by a break. |
+| H11 | A teacher with a hard maximum of days teaches on no more days (engine only, §6). |
+| H12 | A teacher with a hard daily maximum teaches no more periods on any day (engine only, §6). |
 
 ### Soft constraints (weighted, configurable)
 
@@ -78,6 +80,8 @@ XHSTT-ITC2011 instance) and are explicit design decisions:
 | S2 | Spread a subject's sessions across the week (avoid the same subject twice a day). |
 | S3 | Respect teacher preferred/undesired periods. |
 | S4 | Minimize changes from a reference timetable (used on regeneration). |
+| S5 | Respect a teacher's soft maximum of days (engine only, §6). |
+| S6 | Respect a teacher's soft daily maximum of periods (engine only, §6). |
 
 Weights are positive integers set per constraint. Scores are integers.
 
@@ -150,9 +154,11 @@ iterations will be tested against.
 - Reusable templates.
 - Room travel minimization and daily load balancing as soft constraints.
 
-Planned, not yet in the model (XHSTT phase 2, [docs/xhstt.md](xhstt.md)):
+In the engine only (XHSTT phase 2, [docs/xhstt.md](xhstt.md)), not yet in the
+web app, JSON or CSV:
 
-- Maximum periods per day per teacher, as a weighted soft constraint.
+- Teacher limits: maximum days per week and maximum periods per day, each hard
+  or weighted soft, including the Spanish text of their diagnosis groups.
 
 ## 7. Non-functional requirements
 
@@ -207,3 +213,13 @@ Planned, not yet in the model (XHSTT phase 2, [docs/xhstt.md](xhstt.md)):
   esta ola (Recomendado)". Follow-up: Class group Undesired slots in the web
   app and the CSV import, with Spanish messages for rejected ones. The other
   soft constraints of D3 keep their plan.
+- D3 follow-up (2026-12-30, phase 2, wave 2). Teachers carry any number of
+  limits, a maximum of busy days or of busy periods per day, which supersedes
+  "out of v1" for the engine: "C · Límites por Teacher (Recomendado)" —
+  "Máximo de días (ClusterBusyTimes, 900) y máximo de periodos por día (D3).
+  Comparten la forma: un límite y un peso." Hard or soft: "Cada regla dura o
+  blanda+peso (Recomendado)". Engine only: "Sigue de seguimiento
+  (Recomendado)" — "La ola 2 es solo del motor, como la ola 1." Follow-up:
+  limits in the web app, JSON and CSV import, and the Spanish text of the
+  diagnosis groups `TEACHER_MAX_DAYS` and `TEACHER_MAX_PERIODS` in the
+  frontend.
