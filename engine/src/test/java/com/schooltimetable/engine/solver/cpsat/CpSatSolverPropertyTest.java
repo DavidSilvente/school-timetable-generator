@@ -1,15 +1,18 @@
 package com.schooltimetable.engine.solver.cpsat;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.schooltimetable.engine.ProblemBuilder;
 import com.schooltimetable.engine.model.Assignment;
+import com.schooltimetable.engine.model.Period;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
@@ -56,6 +59,66 @@ class CpSatSolverPropertyTest {
     // Guards against a generator too weak to exercise the property.
     assertThat(statuses).contains(SolveStatus.OPTIMAL, SolveStatus.INFEASIBLE);
     assertThat(penalised).containsExactlyInAnyOrder(SoftConstraint.values());
+  }
+
+  @Test
+  void twoRoleProblemsPassTheVerifierWithTheSameScore() {
+    Set<SolveStatus> statuses = EnumSet.noneOf(SolveStatus.class);
+    boolean changed = false;
+    for (long seed = 0; seed < CASES; seed++) {
+      long current = seed;
+      Problem problem = randomTwoRoleProblem(new Random(seed));
+      SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
+      statuses.add(result.status());
+      if (result.timetable().isPresent()) {
+        VerificationReport report = TimetableVerifier.verify(problem, result.timetable().get());
+        assertThat(report.violations()).as("seed %d", current).isEmpty();
+        assertThat(result.objective()).hasValue(report.softScore().total());
+        changed |= report.softScore().total(SoftConstraint.CHANGES) > 0;
+      }
+    }
+    assertThat(statuses).contains(SolveStatus.OPTIMAL, SolveStatus.INFEASIBLE);
+    assertThat(changed).isTrue();
+  }
+
+  private static Problem randomTwoRoleProblem(Random random) {
+    ProblemBuilder builder =
+        problem()
+            .room("G1", 30, "gym")
+            .room("G2", 30, "gym")
+            .room("C1", 30, "court")
+            .weights(random.nextInt(4), random.nextInt(4), 0, 1 + random.nextInt(3));
+    List<List<String>> types =
+        List.of(List.of("gym", "court"), List.of("gym", "gym"), List.of("court"), List.of("gym"));
+    List<String> rooms = List.of("G1", "G2", "C1");
+    List<Assignment> reference = new ArrayList<>();
+    for (int i = 0; i < 4 + random.nextInt(5); i++) {
+      String id = "L" + i;
+      builder
+          .teacher("T" + i)
+          .classGroup("A" + i, 20)
+          .lesson(
+              id,
+              List.of("T" + i),
+              List.of("A" + i),
+              random.nextInt(3) == 0 ? List.of(2, 1) : List.of(1, 1),
+              types.get(random.nextInt(types.size())));
+      reference.add(
+          atRooms(
+              id,
+              0,
+              random.nextInt(2),
+              random.nextInt(2),
+              rooms.get(random.nextInt(3)),
+              rooms.get(random.nextInt(3))));
+    }
+    return builder
+        .grid(
+            new TimeGrid(
+                List.of("Mon", "Tue"),
+                List.of(new Period("P1", false), new Period("P2", false), new Period("P3", false))))
+        .reference(reference.toArray(Assignment[]::new))
+        .build();
   }
 
   private static Problem randomProblem(Random random) {
