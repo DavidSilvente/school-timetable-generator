@@ -1,4 +1,4 @@
-# XHSTT SpainSchool, phase 1 and phase 2 wave 2: several Rooms and Teacher limits
+# XHSTT SpainSchool, phase 1 and phase 2 wave 2: several Rooms, Teacher limits and spread rules
 
 Run on 2026-12-30. The engine solves the part of the XHSTT
 [SpainSchool](https://www.utwente.nl/en/eemcs/dmmp/hstt/datasets/Spain/SpainSchool/)
@@ -6,10 +6,10 @@ instance that its model expresses, and an own evaluator scores the result with
 the XHSTT cost function. Phase 1 changed no model constraint, verifier rule or
 solver. Wave 1 of phase 2 changed the [formalization](formalization.md), the
 Verifier and the solvers for S3: Teachers and Class groups take weighted
-Undesired sets. In wave 2, front A lets a Lesson require several Rooms, and
+Undesired sets. In wave 2, front A lets a Lesson require several Rooms, front B
+added spread rules (H13 and S2) over groups of Lessons and sets of days, and
 front C added Teacher limits: a maximum of busy days (S5, H11) and of busy
-Periods a day (S6, H12). Front B (spread rules) is on a separate branch, and the
-figures will change when it combines.
+Periods a day (S6, H12).
 
 The evaluator reproduces the cost of all five solutions shipped with the
 instance, among them FET's (infeasibility 3, objective 5966) and the best
@@ -55,17 +55,16 @@ days of unequal length).
 | AvoidUnavailableTimes, teachers | hard | expressed (H5) | — |
 | AvoidUnavailableTimes, PISTA | hard | expressed (H8 and H3, pinned Lessons) | — |
 | AssignResource GIM and PISTA, PreferResources GIM and PISTA | hard | expressed (H4, H6/H7, one Room per role) | — |
-| SpreadEvents `courses` (≤ 1 a day) | hard | expressed (S2, weight 1000) | — |
-| SpreadEvents `links` | soft 100 | dropped | 75 groups |
-| SpreadEvents `MWF_100` / `MWF_95` | soft 10 / 5 | dropped | 12 / 45 groups |
-| SpreadEvents `TWT_100` / `TWT_95` | soft 10 / 10 | dropped | 4 / 2 groups |
-| SpreadEvents `95_2` / `50_3` / `80_3` / `100_3` | soft 5 / 1 / 3 / 10 | dropped | 49 / 4 / 2 / 70 groups |
+| SpreadEvents `courses` (≤ 1 a day) | hard | expressed (H13, 145 rules) | — |
+| SpreadEvents `links` | soft 100 | expressed (S2, 75 rules) | — |
+| SpreadEvents `MWF_100` / `MWF_95` | soft 10 / 5 | expressed (S2, 12 / 45 rules) | — |
+| SpreadEvents `TWT_100` / `TWT_95` | soft 10 / 10 | expressed (S2, 4 / 2 rules) | — |
+| SpreadEvents `95_2` / `50_3` / `80_3` / `100_3` | soft 5 / 1 / 3 / 10 | expressed (S2, 49 / 4 / 2 / 70 rules) | — |
 | AvoidUnavailableTimes `last-hour` (classes) | soft 100 | expressed (S3, one Undesired set of weight 100 per class) | — |
 | ClusterBusyTimes (6 constraints) | soft 100 | expressed (S5, one maximum of days of weight 100 per teacher) | — |
 | LimitBusyTimes (≤ 6 a day) | soft 100 | expressed (S6, a daily maximum of weight 100 on 66 teachers) | — |
 
-In total 9 of 79 constraints are dropped, 263 points: none of the 62 hard ones
-and 9 of the 17 soft ones.
+None of the 79 constraints is dropped.
 
 **Busy-time limits as Teacher limits.** A ClusterBusyTimes or LimitBusyTimes
 maps when its time groups are the Days, each once, and it has no minimum: its
@@ -79,17 +78,18 @@ hard one on a class, or on a Room preassigned without the rest of its type. `las
 A Class group pays each occupied Period of the set once, as XHSTT counts a busy
 time of a resource.
 
-**Hard SpreadEvents as S2.** The two mean the same here: each event group of
-`courses` is one event with 0–1 starts on each Day, and the 80 events it leaves
-out last one period, so S2 cannot penalize them. S2 weighs 1000 and
-`last-hour` 100. S2 is still soft and does not dominate in theory: an excess
-that saved more than ten last-hour Periods would pay off, and the evaluator
-would count it as infeasibility. None of these runs left one.
+**SpreadEvents as spread rules.** Each event group of each constraint is one
+rule over the Lessons of its events, with one Day set per time group; every time
+group of the instance is made of whole Days, and a constraint with one that is
+not would be listed as dropped. A required constraint gives hard rules (H13), a
+soft one rules with its weight (S2), so our cost of each constraint is the
+evaluator's. The Lessons that only close a court belong to no rule, and the
+import leaves the Soft weight of S2 at 0.
 
 ## Results
 
-These figures are those of front A alone; the combined run of fronts A and C is
-pending a measurement.
+These figures are those of front A alone; the combined run of fronts A, B and C
+is pending a measurement.
 
 Apple M4, 10 cores, macOS 27.2.1, one JVM, no other build or test ran
 alongside: this run was the first of three branches measured in series. Time
@@ -136,23 +136,21 @@ scores 0, and the rest of its XHSTT objective is incidental.
 
 The gyms and courts are now Room roles, so the solver keeps both free for the
 17 events that need them together, and infeasibility is 0. For each CP-SAT run
-`XhsttRunTest` asserts that a timetable is found, its infeasibility is 0, the
-status is `OPTIMAL`, `last-hour` costs 0, the same as our S3, and each Teacher
-limit term of our score is the XHSTT cost of the constraint it maps.
+`XhsttRunTest` asserts that there is a timetable with no hard violation and
+infeasibility 0, that our score equals the solver's objective, and that our S3,
+each SpreadEvents constraint and each Teacher limit term cost what the evaluator
+charges. It does not assert `OPTIMAL` or that `last-hour` costs 0.
 
 ## Phase 2
 
-Wave 1 did the Undesired sets of Class groups, which express `last-hour`. The
-items of wave 2, with the costs of the front A runs above:
+Wave 1 did the Undesired sets of Class groups, which express `last-hour`. Wave 2
+did the four items that followed it:
 
 1. **Two Rooms per Session** (a list of required Room types), the only hard gap
-   left and the cause of wave 1's infeasibility: done in front A.
+   left and the cause of wave 1's infeasibility: front A.
 2. **SpreadEvents over groups of events and sets of days**, with minimum and
-   maximum (about 3100–4100, of which `links` 1700–2700). Front B, PR #30.
-3. **A maximum of days per Teacher**, which expresses ClusterBusyTimes
-   (800–1000): done in front C.
+   maximum: front B. `courses` is now a hard rule, so the Soft weight of S2 no
+   longer has to dominate `last-hour`.
+3. **A maximum of days per Teacher**, which expresses ClusterBusyTimes: front C.
 4. **A maximum of Periods a day per Teacher** (PRD D3), which expresses
-   LimitBusyTimes: done in front C.
-
-The soft ones need a weight per constraint: today only S3 and the Teacher limits
-have one.
+   LimitBusyTimes: front C.

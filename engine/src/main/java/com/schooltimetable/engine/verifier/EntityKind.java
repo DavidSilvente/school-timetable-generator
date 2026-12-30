@@ -5,5 +5,6 @@ public enum EntityKind {
   TEACHER,
   CLASS_GROUP,
   LESSON,
-  SESSION
+  SESSION,
+  SPREAD_RULE
 }

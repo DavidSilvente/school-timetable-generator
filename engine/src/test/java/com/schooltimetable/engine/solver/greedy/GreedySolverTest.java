@@ -2,6 +2,7 @@ package com.schooltimetable.engine.solver.greedy;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
 import static com.schooltimetable.engine.ProblemBuilder.atRooms;
+import static com.schooltimetable.engine.ProblemBuilder.limit;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -310,6 +311,46 @@ class GreedySolverTest {
             .build();
 
     assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 1, 0));
+  }
+
+  @Test
+  void spreadsTheSessionsAsASoftRuleAsks() {
+    Problem problem =
+        problem()
+            .teacher("ana")
+            .classGroup("1A", 25)
+            .lesson("math", "ana", "1A", 1, 1)
+            .softSpread("r", 5, List.of("math"), limit(0, 0, 0), limit(1, 1, 2))
+            .build();
+
+    // The first Session fills the minimum of day 2.
+    assertThat(solved(problem)).containsExactly(at("math", 0, 2, 0), at("math", 1, 1, 0));
+  }
+
+  @Test
+  void keepsAHardSpreadMaximum() {
+    ProblemBuilder builder =
+        problem()
+            .teacher("ana")
+            .classGroup("1A", 25)
+            .lesson("math", "ana", "1A", 1, 1)
+            .hardSpread("r", List.of("math"), limit(0, 0, 0), limit(0, 1, 1));
+
+    assertThat(solved(builder.build())).containsExactly(at("math", 0, 1, 0), at("math", 1, 2, 0));
+    assertUnknown(solve(builder.pin("math", 0, 0, 0).build()));
+  }
+
+  @Test
+  void isUnknownWhenItMissesAHardSpreadMinimum() {
+    Problem problem =
+        problem()
+            .teacher("ana")
+            .classGroup("1A", 25)
+            .lesson("math", "ana", "1A", 1)
+            .hardSpread("r", List.of("math"), limit(1, 1, 4))
+            .build();
+
+    assertUnknown(solve(problem));
   }
 
   @Test

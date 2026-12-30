@@ -30,6 +30,7 @@ public final class Problem {
   private final List<Pin> pins;
   private final SoftWeights weights;
   private final Optional<Timetable> reference;
+  private final List<SpreadRule> spreadRules;
   private final List<Session> sessions;
 
   private final Map<String, Teacher> teachersById;
@@ -52,6 +53,32 @@ public final class Problem {
       List<Pin> pins,
       SoftWeights weights,
       Optional<Timetable> reference) {
+    this(
+        timeGrid,
+        teachers,
+        studentSets,
+        rooms,
+        subjects,
+        lessons,
+        blocks,
+        pins,
+        weights,
+        reference,
+        List.of());
+  }
+
+  public Problem(
+      TimeGrid timeGrid,
+      List<Teacher> teachers,
+      List<StudentGroup> studentSets,
+      List<Room> rooms,
+      List<Subject> subjects,
+      List<Lesson> lessons,
+      List<SimultaneousBlock> blocks,
+      List<Pin> pins,
+      SoftWeights weights,
+      Optional<Timetable> reference,
+      List<SpreadRule> spreadRules) {
     this.timeGrid = Objects.requireNonNull(timeGrid, "timeGrid");
     this.teachers = List.copyOf(teachers);
     this.studentSets = List.copyOf(studentSets);
@@ -62,6 +89,7 @@ public final class Problem {
     this.pins = List.copyOf(pins);
     this.weights = Objects.requireNonNull(weights, "weights");
     this.reference = Objects.requireNonNull(reference, "reference");
+    this.spreadRules = List.copyOf(spreadRules);
 
     require(timeGrid.dayCount() > 0, Code.TIME_GRID_NO_DAYS, "Time grid: days are empty");
     require(timeGrid.periodCount() > 0, Code.TIME_GRID_NO_PERIODS, "Time grid: periods are empty");
@@ -71,6 +99,7 @@ public final class Problem {
     subjectsById = index("Subject", this.subjects, Subject::id);
     lessonsById = index("Lesson", this.lessons, Lesson::id);
     index("Block", this.blocks, SimultaneousBlock::id);
+    index("Spread rule", this.spreadRules, SpreadRule::id);
 
     this.teachers.forEach(this::checkTeacher);
     this.studentSets.forEach(this::checkStudentSet);
@@ -80,6 +109,7 @@ public final class Problem {
     this.sessions.forEach(s -> sessionsById.put(s.id(), s));
     this.blocks.forEach(this::checkBlock);
     this.pins.forEach(this::checkPin);
+    this.spreadRules.forEach(this::checkSpreadRule);
   }
 
   private static void require(boolean condition, Code code, String message, Object... params) {
@@ -381,6 +411,24 @@ public final class Problem {
     }
   }
 
+  /** Only engine callers build these, so there is no user-facing Code for them yet. */
+  private void checkSpreadRule(SpreadRule rule) {
+    String prefix = "Spread rule " + rule.id() + ": ";
+    Set<String> seen = new HashSet<>();
+    for (String lessonId : rule.lessonIds()) {
+      if (!lessonsById.containsKey(lessonId) || !seen.add(lessonId)) {
+        throw new IllegalArgumentException(prefix + "unknown or repeated lesson " + lessonId);
+      }
+    }
+    for (SpreadRule.Limit limit : rule.limits()) {
+      for (int day : limit.days()) {
+        if (day < 0 || day >= timeGrid.dayCount()) {
+          throw new IllegalArgumentException(prefix + "day " + day + " is outside the grid");
+        }
+      }
+    }
+  }
+
   public TimeGrid timeGrid() {
     return timeGrid;
   }
@@ -419,6 +467,10 @@ public final class Problem {
 
   public Optional<Timetable> reference() {
     return reference;
+  }
+
+  public List<SpreadRule> spreadRules() {
+    return spreadRules;
   }
 
   /** All Sessions, in Lesson order. */

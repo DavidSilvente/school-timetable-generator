@@ -34,6 +34,8 @@ model, and its Soft score equals the objective value.
 | $\sigma_{s,1..k_s}$ | Room types required by the Lesson of $s$, in order, $k_s \ge 0$; each entry is a role of $s$ and a type may repeat |
 | $I = \{(s,i) : s \in S,\ 1 \le i \le k_s\}$ | Roles |
 | $\mathcal{B}$ | Simultaneous blocks; each a set of Lessons |
+| $\mathcal{P} = \mathcal{P}^H \cup \mathcal{P}^S$ | Spread rules, hard and soft; rule $\rho$ names a group of Lessons $L_\rho$ and limits $(E, \mathit{min}, \mathit{max}) \in M_\rho$ over Day sets $E \subseteq D$ (H13, S2) |
+| $v_\rho \in \mathbb{N}^+$ | Weight of a soft spread rule $\rho \in \mathcal{P}^S$ |
 | $\pi_s = (\tau^\pi_s, \rho^\pi_{s,i})$ | Pin of $s$: starting Slot, and a Room for any of its roles |
 | $\alpha_s = (\tau^\alpha_s, r^\alpha_{s,i})$ | Assignment of $s$ in the Reference timetable, if any: starting Slot and a Room per role |
 | $w_1,\dots,w_4 \in \mathbb{N}$ | Soft weights of S1–S4; $w_3$ weighs the plain undesired Slots of the Teachers |
@@ -87,6 +89,11 @@ $$y_{s,d,q} = \sum_{(d,p) \in F_s,\ p \le q \le p + \ell_s - 1} x_{s,d,p}$$
 | H10 | by construction of $F_s$ |
 | H11 | $\sum_{d} \mathit{on}_{t,d} \le m \quad \forall t \in T$, hard $(\text{Days}, m) \in \mathcal{M}_t$ |
 | H12 | $\mathit{load}_{t,d} \le m \quad \forall t \in T, d \in D$, hard $(\text{Periods per Day}, m) \in \mathcal{M}_t$ |
+| H13 | $\mathit{min} \le n_{\rho,E} \le \mathit{max} \quad \forall \rho \in \mathcal{P}^H, (E, \mathit{min}, \mathit{max}) \in M_\rho$ |
+
+where $n_{\rho,E} = \sum_{l \in L_\rho} \sum_{s \in l} \sum_{(d,p) \in F_s,\ d \in E} x_{s,d,p}$
+counts the Sessions of the group starting on a Day of $E$; a Double period
+counts once.
 
 For H11, H12, S5 and S6, with $b_{t,d,q}$ whether Teacher $t$ is busy in the
 Slot (the Boolean OR of $y_{s,d,q}$ over the Sessions of $t$, their sum under
@@ -139,6 +146,15 @@ Subgroup-level gaps are not counted in v1.
 **S2 Spread.** Sessions of a Lesson on Day $d$:
 $c_{l,d} = \sum_{s \in l} \sum_{p} x_{s,d,p}$; excess
 $e_{l,d} \ge c_{l,d} - 1$, $e_{l,d} \ge 0$. A Double period counts once.
+This term weighs the Soft weight $w_2$.
+
+Each soft spread rule adds, with its own weight, how far the counts of its
+group are outside their limits:
+
+$$\mathit{dev}_\rho = \sum_{(E, \mathit{min}, \mathit{max}) \in M_\rho} \max(0, \mathit{min} - n_{\rho,E}) + \max(0, n_{\rho,E} - \mathit{max})$$
+
+Its Penalty belongs to S2 and costs $v_\rho \, \mathit{dev}_\rho$, which is the
+XHSTT Linear cost of a SpreadEvents point of application.
 
 **S3 Undesired slots.** Each Teacher and Class group carries 0 or more
 Undesired sets $(N, v)$, each with its own positive weight. The plain undesired
@@ -169,7 +185,7 @@ Verifier reports one S5 Penalty per limit and one S6 Penalty per limit and Day.
 
 **Objective.**
 
-$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + u + w_4 \sum_s m_s + f$$
+$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + \sum_{\rho \in \mathcal{P}^S} v_\rho \, \mathit{dev}_\rho + u + w_4 \sum_s m_s + f$$
 
 All terms are integers. Hard constraints are constraints, not penalties, so
 there is no hard score level (ADR-0001).
@@ -177,7 +193,8 @@ there is no hard score level (ADR-0001).
 ## 5. CP-SAT mapping
 
 - **Optimization mode.** Variables only for pruned domains (H5–H8, H10);
-  `ExactlyOne` for H4 (the start, and each role's Room); `AtMostOne` for H1–H3. Interval variables with
+  `ExactlyOne` for H4 (the start, and each role's Room); `AtMostOne` for H1–H3;
+  linear bounds for H13. Interval variables with
   `NoOverlap` on a linear time axis $d \cdot n + p$ were measured in the
   engine spike and dropped: slower to a first solution and worse scores
   ([spike report](spike-report.md#encodings-of-h1h3-formalization-5)).
@@ -201,6 +218,7 @@ there is no hard score level (ADR-0001).
   | Block $b$ | H9 for $b$ |
   | Maximum Days of Teacher $t$ | H11 for $t$ |
   | Maximum Periods per Day of Teacher $t$ | H12 for $t$ |
+  | Hard spread rule $\rho$ | H13 for $\rho$ |
   | Clashes of Teacher $t$ / Class group $g$ / Room $r$ | H1 / H2 / H3 for that resource |
 
   Domains are not pruned in this mode (pruning would hide the cause). On

@@ -158,10 +158,15 @@ The previous Timetable a regeneration should change as little as possible
 (S4).
 
 **Hard constraint** (restricción obligatoria):
-A rule every valid Timetable satisfies (H1–H12).
+A rule every valid Timetable satisfies (H1–H12, and H13 for a hard Spread rule).
 
 **Soft constraint** (restricción deseable):
 A rule whose violations cost Penalty points (S1–S6).
+
+**Spread rule** (regla de reparto):
+Bounds on the Sessions of a group of Lessons that start on each of some sets of
+Days. It is either a Hard constraint (H13) or a Soft one with its own weight,
+whose violations are part of S2.
 
 **Soft weight** (peso):
 A non-negative integer multiplying the violations of one Soft constraint. 0

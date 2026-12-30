@@ -15,6 +15,7 @@ import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TeacherLimit;
@@ -22,6 +23,7 @@ import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -64,6 +66,7 @@ final class TimetableModel {
     problem.blocks().forEach(variables::addEqualStarts);
     addGaps();
     addSpread();
+    problem.spreadRules().forEach(this::addSpreadRule);
     addUndesiredSlots();
     problem.teachers().forEach(this::addLimits);
     addReference();
@@ -285,6 +288,41 @@ final class TimetableModel {
         objective.addTerm(excess, weight);
       }
     }
+  }
+
+  /** H13 for a hard rule, else the S2 cost of its deviation. */
+  private void addSpreadRule(SpreadRule rule) {
+    if (rule.isHard()) {
+      variables.addSpreadBounds(rule);
+      return;
+    }
+    for (SpreadRule.Limit limit : rule.limits()) {
+      BoolVar[] starts = variables.startsOn(rule.lessonIds(), limit.days()).toArray(BoolVar[]::new);
+      if (limit.minimum() > 0) {
+        addDeviation(
+            LinearExpr.newBuilder().addWeightedSum(starts, negated(starts.length)),
+            limit.minimum(),
+            limit.minimum(),
+            rule);
+      }
+      if (starts.length > limit.maximum()) {
+        addDeviation(LinearExpr.newBuilder().addSum(starts), -limit.maximum(), starts.length, rule);
+      }
+    }
+  }
+
+  /** Adds the weight of the rule times max(0, count + offset) to the objective. */
+  private void addDeviation(LinearExprBuilder count, long offset, long bound, SpreadRule rule) {
+    IntVar deviation = model.newIntVar(0, bound, "deviation " + rule.id());
+    model.addMaxEquality(
+        deviation, new LinearArgument[] {count.add(offset), LinearExpr.constant(0)});
+    objective.addTerm(deviation, rule.weight().getAsInt());
+  }
+
+  private static long[] negated(int length) {
+    long[] coefficients = new long[length];
+    Arrays.fill(coefficients, -1);
+    return coefficients;
   }
 
   private void addUndesiredSlots() {

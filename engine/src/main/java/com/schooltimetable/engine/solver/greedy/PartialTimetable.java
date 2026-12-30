@@ -6,6 +6,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TeacherLimit;
@@ -34,6 +35,10 @@ final class PartialTimetable {
   private final Map<String, int[][]> classGroupBusy = new HashMap<>();
   private final Map<String, int[]> lessonDays = new HashMap<>();
   private final Map<SessionId, Assignment> reference = new HashMap<>();
+  private final Map<String, List<SpreadRule>> spreadRules = new HashMap<>();
+
+  /** Per spread rule, the Sessions starting in the Days of each of its limits. */
+  private final Map<String, int[]> spreadCounts = new HashMap<>();
 
   PartialTimetable(Problem problem) {
     this.problem = problem;
@@ -42,6 +47,10 @@ final class PartialTimetable {
         .reference()
         .ifPresent(
             previous -> previous.assignments().forEach(a -> reference.putIfAbsent(a.session(), a)));
+    for (SpreadRule rule : problem.spreadRules()) {
+      rule.lessonIds()
+          .forEach(id -> spreadRules.computeIfAbsent(id, k -> new ArrayList<>()).add(rule));
+    }
   }
 
   Assignment assignment(SessionId id) {
@@ -49,11 +58,11 @@ final class PartialTimetable {
   }
 
   /**
-   * Whether the Session can take this start and these Rooms without breaking H1–H3, H5, H10, H11 or
-   * H12.
+   * Whether the Session can take this start and these Rooms without breaking H1–H3, H5, H10–H12 or
+   * a maximum of H13.
    */
   boolean canPlace(Session session, Slot start, List<String> roomIds) {
-    if (!grid.fits(start, session.length())) {
+    if (!grid.fits(start, session.length()) || exceedsHardSpread(session, start.day())) {
       return false;
     }
     Lesson lesson = session.lesson();
@@ -74,6 +83,38 @@ final class PartialTimetable {
       }
     }
     return true;
+  }
+
+  private boolean exceedsHardSpread(Session session, int day) {
+    for (SpreadRule rule : spreadRules.getOrDefault(session.lesson().id(), List.of())) {
+      for (int i = 0; rule.isHard() && i < rule.limits().size(); i++) {
+        SpreadRule.Limit limit = rule.limits().get(i);
+        if (limit.days().contains(day) && spreadCounts(rule)[i] >= limit.maximum()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Counts {@code change} Sessions of the Lesson on the Day and returns the change of the weighted
+   * deviation of its soft spread rules.
+   */
+  private long countSpread(Session session, int day, int change) {
+    long cost = 0;
+    for (SpreadRule rule : spreadRules.getOrDefault(session.lesson().id(), List.of())) {
+      int[] counts = spreadCounts(rule);
+      for (int i = 0; i < counts.length; i++) {
+        SpreadRule.Limit limit = rule.limits().get(i);
+        if (limit.days().contains(day)) {
+          long before = limit.deviation(counts[i]);
+          counts[i] += change;
+          cost += (limit.deviation(counts[i]) - before) * rule.weight().orElse(0);
+        }
+      }
+    }
+    return cost;
   }
 
   /** H11 and H12, the Teacher being free in the Slots of the Session (H1). */
@@ -115,6 +156,10 @@ final class PartialTimetable {
     return cost;
   }
 
+  private int[] spreadCounts(SpreadRule rule) {
+    return spreadCounts.computeIfAbsent(rule.id(), id -> new int[rule.limits().size()]);
+  }
+
   private static int busyDays(int[][] busy) {
     return (int) Arrays.stream(busy).filter(day -> busyPeriods(day) > 0).count();
   }
@@ -136,6 +181,7 @@ final class PartialTimetable {
     placed.put(session.id(), added);
     int day = start.day();
     long spread = lessonDay(session)[day]++ > 0 ? 1 : 0;
+    long spreadRuleCost = countSpread(session, day, 1);
     long gaps = 0;
     long undesired = 0;
     long limits = 0;
@@ -167,6 +213,7 @@ final class PartialTimetable {
     }
     return problem.weights().gaps() * gaps
         + problem.weights().spread() * spread
+        + spreadRuleCost
         + undesired
         + limits
         + problem.weights().changes() * (changed(session, assignment) ? 1L : 0L);
@@ -176,6 +223,7 @@ final class PartialTimetable {
     Placed removed = placed.remove(session.id());
     Slot start = removed.assignment().start();
     lessonDay(session)[start.day()]--;
+    countSpread(session, start.day(), -1);
     for (Slot slot : grid.occupied(start, session.length())) {
       occupants.get(slot).remove(removed);
       for (String teacherId : session.lesson().teacherIds()) {

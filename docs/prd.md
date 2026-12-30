@@ -71,6 +71,7 @@ XHSTT-ITC2011 instance) and are explicit design decisions:
 | H10 | A double-period session occupies two consecutive periods of the same day, not separated by a break. |
 | H11 | A teacher with a hard maximum of days teaches on no more days (engine only, §6). |
 | H12 | A teacher with a hard daily maximum teaches no more periods on any day (engine only, §6). |
+| H13 | The group of a hard spread rule starts, on each of its day sets, a number of sessions within its bounds (engine only, §6). |
 
 ### Soft constraints (weighted, configurable)
 
@@ -231,3 +232,12 @@ web app, JSON or CSV:
   limits in the web app, JSON and CSV import, and the Spanish text of the
   diagnosis groups `TEACHER_MAX_DAYS` and `TEACHER_MAX_PERIODS` in the
   frontend.
+- D2 follow-up (2026-12-30, phase 2, wave 2, front B). A Problem carries spread
+  rules: bounds on the Sessions of a group of Lessons starting on each of some
+  Day sets, each rule hard (H13) or soft with its own weight (S2): "Cada regla
+  dura o blanda+peso (Recomendado)" — "Como XHSTT: una regla dura es una
+  restricción del modelo (y la ve el diagnóstico). `courses` pasa a ser dura,
+  así que el punto 5 queda resuelto de raíz. El S2 global sigue igual para la
+  web." Engine only: "Sigue de seguimiento (Recomendado)". Follow-up: spread
+  rules in the web app and the CSV import, including the Spanish rendering of
+  their conflict group (`SPREAD_RULE`) and of their Penalties and violations.

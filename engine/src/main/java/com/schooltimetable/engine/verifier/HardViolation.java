@@ -29,6 +29,7 @@ import java.util.Optional;
  *   <tr><td>H10 Session fit<td>none<td>the assigned start
  *   <tr><td>H11 Teacher max Days<td>the Teacher<td>empty
  *   <tr><td>H12 Teacher max Periods<td>the Teacher<td>the first busy Slot above the maximum
+ *   <tr><td>H13 Spread rule<td>the rule; sessions are all the placed ones of its Lessons<td>empty
  * </table>
  */
 public record HardViolation(

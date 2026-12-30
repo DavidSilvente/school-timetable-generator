@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
@@ -55,6 +56,21 @@ class XhsttSpainSchoolTest {
             durations -> assertThat(durations.stream().mapToInt(d -> d).sum()).isEqualTo(439));
     assertThat(instance.constraints()).hasSize(79);
     assertThat(instance.constraints()).filteredOn(c -> c.header().required()).hasSize(62);
+  }
+
+  @Test
+  void costsEachSpreadEventsAsTheEvaluatorDoes() {
+    XhsttInstance instance = archive.instances().getFirst();
+    XhsttImport imported = XhsttImport.of(instance);
+
+    XhsttSpreadCostTest.Compared compared =
+        XhsttSpreadCostTest.assertSameSpreadCosts(
+            instance,
+            imported,
+            XhsttSpreadCostTest.anyTimetable(imported.problem(), new Random(5)));
+
+    assertThat(compared.soft()).isPositive();
+    assertThat(compared.hard()).isPositive();
   }
 
   /** A random timetable with a crowded Monday, as a solved one costs 0 on these constraints. */
@@ -110,6 +126,11 @@ class XhsttSpainSchoolTest {
       }
     }
     int periods = problem.timeGrid().periodCount();
+    // The closing Lessons are in no spread rule, so they cost nothing.
+    assertThat(problem.spreadRules())
+        .flatExtracting(SpreadRule::lessonIds)
+        .doesNotContainAnyElementsOf(
+            problem.pins().stream().map(pin -> pin.session().lessonId()).toList());
     assertThat(unavailable).isNotEmpty();
     assertThat(problem.pins())
         .extracting(pin ->

@@ -1,11 +1,13 @@
 package com.schooltimetable.engine.solver.cpsat;
 
+import static com.schooltimetable.engine.ProblemBuilder.limit;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.BLOCK;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.CLASS_GROUP_CLASHES;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.LESSON_LOAD;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.ROOM_CLASHES;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.ROOM_REQUIREMENT;
+import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.SPREAD_RULE;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.TEACHER_AVAILABILITY;
 import static com.schooltimetable.engine.solver.diagnosis.ConflictGroup.Kind.TEACHER_CLASHES;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -187,6 +189,22 @@ class CpSatDiagnoserTest {
   }
 
   // Handcrafted causes
+
+  @Test
+  void aHardSpreadRuleAgainstTheLoadOfItsLesson() {
+    Problem problem =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .lesson("L1", "T", "A", 1, 1, 1)
+            .hardSpread("twoDays", List.of("L1"), limit(0, 1, 0), limit(0, 1, 1, 2, 3, 4))
+            .hardSpread("loose", List.of("L1"), limit(0, 3, 0))
+            .softSpread("soft", 5, List.of("L1"), limit(0, 0, 0, 1, 2, 3, 4))
+            .build();
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrder(group(SPREAD_RULE, "twoDays"), group(LESSON_LOAD, "L1"));
+  }
 
   @Test
   void twoPinsClashingOnATeacher() {
