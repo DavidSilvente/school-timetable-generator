@@ -1,15 +1,19 @@
 # XHSTT SpainSchool, phase 1 and phase 2 wave 2: several Rooms, Teacher limits and spread rules
 
-Run on 2026-12-30. The engine solves the part of the XHSTT
+Run on 2026-12-30. The engine solves the XHSTT
 [SpainSchool](https://www.utwente.nl/en/eemcs/dmmp/hstt/datasets/Spain/SpainSchool/)
-instance that its model expresses, and an own evaluator scores the result with
-the XHSTT cost function. Phase 1 changed no model constraint, verifier rule or
-solver. Wave 1 of phase 2 changed the [formalization](formalization.md), the
-Verifier and the solvers for S3: Teachers and Class groups take weighted
-Undesired sets. In wave 2, front A lets a Lesson require several Rooms, front B
-added spread rules (H13 and S2) over groups of Lessons and sets of days, and
-front C added Teacher limits: a maximum of busy days (S5, H11) and of busy
-Periods a day (S6, H12).
+instance, all of whose constraints its model now expresses, and an own evaluator
+scores the result with the XHSTT cost function. Phase 1 changed no model
+constraint, verifier rule or solver. Phase 2 changed the
+[formalization](formalization.md), the Verifier and the solvers, and wave 2 is
+complete. Together with wave 1, they now express:
+
+- **Room roles**: a Lesson may require several Rooms, one per role.
+- **Spread rules** (H13 and S2) over groups of Lessons and sets of days, hard or
+  weighted.
+- **Teacher limits**: a maximum of busy days (S5, H11) and of busy Periods a day
+  (S6, H12), hard or weighted.
+- **Weighted Undesired sets** (S3) on Teachers and Class groups, from wave 1.
 
 The evaluator reproduces the cost of all five solutions shipped with the
 instance, among them FET's (infeasibility 3, objective 5966) and the best
@@ -88,58 +92,66 @@ import leaves the Soft weight of S2 at 0.
 
 ## Results
 
-These figures are those of front A alone; the combined run of fronts A, B and C
-is pending a measurement.
+`./gradlew :engine:xhsttRun --rerun` on 6a09593, whose tree is identical to
+`main` at 992c181. Apple M4, 10 cores, macOS 27.2.1, one JVM, no other build or
+test ran alongside. Time limit 60 s. The run was launched once the 1 minute load
+average was below 3; the 5 and 15 minute averages still carried earlier load.
+During the solves the load rose to about 25: CP-SAT runs its workers for the
+whole limit.
 
-Apple M4, 10 cores, macOS 27.2.1, one JVM, no other build or test ran
-alongside: this run was the first of three branches measured in series. Time
-limit 60 s. The `uptime` load averages (1 / 5 / 15 min) were 2.88 / 6.94 / 11.17
-when the run was launched, 4.02 / 6.93 / 11.07 before the first solve and
-9.42 / 7.82 / 11.22 after the last. The 5 and 15 minute averages still carried
-earlier parallel verification runs.
-
-| Solve | `uptime` before → after | Status, time | Our score | XHSTT cost |
+| Solve | `uptime` before → after (1 / 5 / 15 min) | Status, time | Our score | XHSTT cost |
 |---|---|---|---|---|
-| Greedy | 4.02 6.93 11.07 → 4.02 6.93 11.07 | `UNKNOWN`, 0.3 s | — | — |
-| CP-SAT 1 | 3.78 6.73 10.92 → 5.88 7.12 11.04 | `OPTIMAL`, 9.2 s | 0 | 0 / 4998 |
-| CP-SAT 2 | 5.88 7.12 11.04 → 8.33 7.58 11.15 | `OPTIMAL`, 8.2 s | 0 | 0 / 4481 |
-| CP-SAT 3 | 8.33 7.58 11.15 → 9.42 7.82 11.22 | `OPTIMAL`, 5.4 s | 0 | 0 / 3909 |
+| Greedy | 3.05 10.35 12.42 → 3.05 10.35 12.42 | `UNKNOWN`, 0.4 s | — | — |
+| CP-SAT 1 | 2.97 10.09 12.31 → 19.12 13.36 13.37 | `FEASIBLE`, 60.3 s | 766 | 0 / 766 |
+| CP-SAT 2 | 19.12 13.36 13.37 → 25.63 16.32 14.48 | `FEASIBLE`, 60.1 s | 654 | 0 / 654 |
+| CP-SAT 3 | 25.63 16.32 14.48 → 24.53 17.71 15.12 | `FEASIBLE`, 60.1 s | 594 | 0 / 594 |
 | FET 5.16.0 (shipped) | | | | 3 / 5966 |
 | Best published (shipped) | | | | 0 / 335 |
 
 Costs are infeasibility / objective. Every CP-SAT timetable passed the Verifier
-with no hard violation and a Soft score equal to the solver's objective. All
-solves proved optimality in under 10 s, so other time limits were not measured.
-Greedy has no backtracking and found no complete timetable.
+with no hard violation and a Soft score equal to the solver's objective, and in
+these three runs it also equals the XHSTT objective. CP-SAT no longer proves
+optimality within 60 s; other time limits were not measured. Greedy has no
+backtracking and found no complete timetable.
 
-Against wave 1, infeasibility fell from 33 (3–7 after its PISTA post-solve,
-which is gone) to 0 in all three runs, below FET's 3. The objective was
-4705–4928 and is now 3909–4998: the ranges overlap, and these runs show no
-change in it. It beats FET's 5966 but is still 12 to 15 times the best
-published 335. Of the instance's soft constraints the solver sees only
-`last-hour`: a timetable that keeps it and the hard daily limit of `courses`
-scores 0, and the rest of its XHSTT objective is incidental.
+| Stage | XHSTT objective | Infeasibility |
+|---|---|---|
+| Phase 1 | 13539–13632 | 1 after its PISTA post-solve |
+| Phase 2 wave 1 | 4705–4928 | 3–7 after its PISTA post-solve |
+| Phase 2 wave 2 | 594–766 | 0, with no post-solve |
+
+The three runs are below FET on both figures and 1.8 to 2.3 times the objective
+of the best published solution.
 
 ### Cost by constraint
 
-| Constraint | Cost in runs 1 / 2 / 3 |
-|---|---|
-| AvoidUnavailableTimes `last-hour` | 0 / 0 / 0 |
-| SpreadEvents `links` | 2700 / 2100 / 1700 |
-| SpreadEvents `100_3` | 850 / 840 / 850 |
-| ClusterBusyTimes (all six) | 900 / 1000 / 800 |
-| SpreadEvents `MWF_95` | 285 / 300 / 290 |
-| SpreadEvents, the other six | 263 / 241 / 269 |
-| LimitBusyTimes | 0 / 0 / 0 |
+| Constraint | Weight | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| SpreadEvents `MWF_95` | 5 | 250 | 255 | 230 |
+| SpreadEvents `100_3` | 10 | 160 | 260 | 110 |
+| SpreadEvents `MWF_100` | 10 | 120 | 110 | 120 |
+| AvoidUnavailableTimes `last-hour` | 100 | 200 | 0 | 100 |
+| SpreadEvents `95_2` | 5 | 25 | 15 | 20 |
+| SpreadEvents `TWT_100` | 10 | 10 | 10 | 10 |
+| SpreadEvents `80_3` | 3 | 0 | 3 | 3 |
+| SpreadEvents `50_3` | 1 | 1 | 1 | 1 |
+| SpreadEvents `links`, `TWT_95` | 100, 10 | 0 | 0 | 0 |
+| SpreadEvents `courses` | hard | 0 | 0 | 0 |
+| ClusterBusyTimes (all six) | 100 | 0 | 0 | 0 |
+| LimitBusyTimes | 100 | 0 | 0 | 0 |
+| **Total** | | **766** | **654** | **594** |
 
 ### Courts
 
-The gyms and courts are now Room roles, so the solver keeps both free for the
-17 events that need them together, and infeasibility is 0. For each CP-SAT run
-`XhsttRunTest` asserts that there is a timetable with no hard violation and
-infeasibility 0, that our score equals the solver's objective, and that our S3,
-each SpreadEvents constraint and each Teacher limit term cost what the evaluator
-charges. It does not assert `OPTIMAL` or that `last-hour` costs 0.
+The gyms and courts are Room roles, so the solver keeps both free for the 17
+events that need them together, and infeasibility is 0. `XhsttRunTest` asserts
+the figures of the mapping (408 spread rules, 145 of them hard, the Undesired
+sets, 72 Teacher limits and no dropped constraint). For each CP-SAT run it
+asserts that there is a timetable with no hard violation and infeasibility 0,
+that our score equals the solver's objective, and that our S3, each SpreadEvents
+constraint and each Teacher limit term cost what the evaluator charges. It does
+not assert `OPTIMAL`, and `last-hour` is no longer guaranteed to cost 0: it cost
+200, 0 and 100 in these runs.
 
 ## Phase 2
 
@@ -147,10 +159,15 @@ Wave 1 did the Undesired sets of Class groups, which express `last-hour`. Wave 2
 did the four items that followed it:
 
 1. **Two Rooms per Session** (a list of required Room types), the only hard gap
-   left and the cause of wave 1's infeasibility: front A.
+   left and the cause of wave 1's infeasibility. Done.
 2. **SpreadEvents over groups of events and sets of days**, with minimum and
-   maximum: front B. `courses` is now a hard rule, so the Soft weight of S2 no
+   maximum. Done: `courses` is now a hard rule, so the Soft weight of S2 no
    longer has to dominate `last-hour`.
-3. **A maximum of days per Teacher**, which expresses ClusterBusyTimes: front C.
+3. **A maximum of days per Teacher**, which expresses ClusterBusyTimes. Done.
 4. **A maximum of Periods a day per Teacher** (PRD D3), which expresses
-   LimitBusyTimes: front C.
+   LimitBusyTimes. Done.
+
+Nothing is left to express; what remains is cost, 259 to 431 above the best
+published 335. By the runs above it lies in SpreadEvents `MWF_95` (230–255),
+`100_3` (110–260) and `MWF_100` (110–120), in `last-hour` (0–200) and, 36 at
+most in all, in `95_2`, `TWT_100`, `80_3` and `50_3`.
