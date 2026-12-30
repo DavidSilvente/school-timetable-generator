@@ -11,6 +11,7 @@ import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
@@ -172,6 +173,34 @@ final class SessionVariables {
           });
     }
     return bySlot;
+  }
+
+  /** The start literals of the Lessons' Sessions on any of the Days. */
+  List<BoolVar> startsOn(List<String> lessonIds, Set<Integer> days) {
+    List<BoolVar> starts = new ArrayList<>();
+    for (String lessonId : lessonIds) {
+      for (Session session : problem.lesson(lessonId).orElseThrow().sessions()) {
+        vars.get(session.id())
+            .starts()
+            .forEach((slot, x) -> {
+              if (days.contains(slot.day())) {
+                starts.add(x);
+              }
+            });
+      }
+    }
+    return starts;
+  }
+
+  /** H11 for one hard spread rule. */
+  List<Constraint> addSpreadBounds(SpreadRule rule) {
+    List<Constraint> added = new ArrayList<>();
+    for (SpreadRule.Limit limit : rule.limits()) {
+      LinearExpr count = sum(startsOn(rule.lessonIds(), limit.days()));
+      added.add(model.addGreaterOrEqual(count, limit.minimum()));
+      added.add(model.addLessOrEqual(count, limit.maximum()));
+    }
+    return added;
   }
 
   /** H9 in the multiset form, over the variables of the block's Sessions. */

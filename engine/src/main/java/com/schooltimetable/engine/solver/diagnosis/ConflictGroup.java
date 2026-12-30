@@ -7,8 +7,8 @@ import java.util.OptionalInt;
 /**
  * The hard constraints of one cause (formalization §5, "Diagnosis mode").
  *
- * @param entityId the Teacher, Lesson, Block, Class group or Room of the cause; the Lesson of the
- *     Session for a Pin
+ * @param entityId the Teacher, Lesson, Block, Class group, Room or spread rule of the cause; the
+ *     Lesson of the Session for a Pin
  * @param sessionIndex the position of the pinned Session in its Lesson; present exactly for a Pin
  */
 public record ConflictGroup(Kind kind, String entityId, OptionalInt sessionIndex) {
@@ -29,7 +29,9 @@ public record ConflictGroup(Kind kind, String entityId, OptionalInt sessionIndex
     /** H2 for one Class group. */
     CLASS_GROUP_CLASHES,
     /** H3 for one Room. */
-    ROOM_CLASHES
+    ROOM_CLASHES,
+    /** H11 for one hard spread rule. */
+    SPREAD_RULE
   }
 
   public ConflictGroup {

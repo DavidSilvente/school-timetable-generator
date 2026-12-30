@@ -16,6 +16,7 @@ import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
+import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -91,7 +92,12 @@ public final class GreedySolver implements Solver {
       Timetable result =
           new Timetable(
               problem.sessions().stream().map(s -> timetable.assignment(s.id())).toList());
-      long objective = TimetableVerifier.verify(problem, result).softScore().total();
+      VerificationReport report = TimetableVerifier.verify(problem, result);
+      // Construction does not steer towards the minimum of a hard spread rule (H11).
+      if (!report.isFeasible()) {
+        return SolveResult.without(SolveStatus.UNKNOWN, elapsed());
+      }
+      long objective = report.softScore().total();
       return new SolveResult(
           SolveStatus.FEASIBLE, Optional.of(result), OptionalLong.of(objective), elapsed());
     }

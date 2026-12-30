@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.solver.cpsat;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.limit;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -388,6 +389,44 @@ class CpSatSolverTest {
 
     assertThat(assignments(result)).containsExactly(at("L", 0, 0, 1));
     optimal(builder.pin("L", 0, 0, 0).build(), 9);
+  }
+
+  // H11 and the spread rules of S2
+
+  @Test
+  void h11AHardSpreadRuleBoundsTheStartsOfEveryDaySet() {
+    ProblemBuilder builder =
+        problem()
+            .grid(grid(3, 2))
+            .teacher("T")
+            .classGroup("G", 20)
+            .lesson("L", "T", "G", 1, 1)
+            .hardSpread("r", List.of("L"), limit(0, 0, 0), limit(1, 1, 1), limit(1, 1, 2));
+
+    SolveResult result = optimal(builder.build(), 0);
+
+    assertThat(assignments(result))
+        .extracting(a -> a.start().day())
+        .containsExactlyInAnyOrder(1, 2);
+    infeasible(builder.pin("L", 0, 0, 0).build());
+  }
+
+  @Test
+  void s2ASoftSpreadRuleCostsItsExcessAndShortfall() {
+    ProblemBuilder builder =
+        problem()
+            .grid(grid(3, 2))
+            .teacher("T")
+            .teacher("U")
+            .classGroup("G", 20)
+            .classGroup("H", 20)
+            .lesson("L", "T", "G", 2)
+            .lesson("M", "U", "H", 1)
+            .softSpread("r", 7, List.of("L", "M"), limit(0, 1, 0), limit(1, 2, 1), limit(2, 2, 2));
+
+    optimal(builder.build(), 7);
+    // Both on day 0: 1 over there, 1 short on day 1 and 2 short on day 2.
+    optimal(builder.pin("L", 0, 0, 0).pin("M", 0, 0, 0).build(), 28);
   }
 
   // S4

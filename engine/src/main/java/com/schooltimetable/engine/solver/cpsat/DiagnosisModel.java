@@ -13,6 +13,7 @@ import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
@@ -49,6 +50,7 @@ final class DiagnosisModel {
     problem.teachers().forEach(this::addAvailability);
     problem.pins().forEach(this::addPin);
     problem.blocks().forEach(this::addBlock);
+    problem.spreadRules().stream().filter(SpreadRule::isHard).forEach(this::addSpreadRule);
     problem.teachers().forEach(this::addTeacherClashes);
     problem.studentSets().stream()
         .filter(StudentGroup::isClassGroup)
@@ -146,6 +148,16 @@ final class DiagnosisModel {
     }
     BoolVar together = literal(group);
     variables.addEqualStarts(block).forEach(c -> c.onlyEnforceIf(together));
+  }
+
+  /** H11. */
+  private void addSpreadRule(SpreadRule rule) {
+    ConflictGroup group = ConflictGroup.of(Kind.SPREAD_RULE, rule.id());
+    if (!included.test(group)) {
+      return;
+    }
+    BoolVar bounded = literal(group);
+    variables.addSpreadBounds(rule).forEach(c -> c.onlyEnforceIf(bounded));
   }
 
   /** H1, plus the counts of Periods a Teacher can teach, in the grid and when available. */
