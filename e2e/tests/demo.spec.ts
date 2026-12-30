@@ -51,7 +51,7 @@ test('PRD §8 demo: import, generate, score, move, conflict, pin, regenerate, ex
     for (const [period, { label }] of periods.entries()) {
       if (unavailable.some((slot) => slot.day === day && slot.period === period)) continue;
       const occupant = page.getByRole('button', {
-        name: new RegExp(`^(Lengua|Matemáticas|Ciencias|Geografía e Historia), .*, ${dayName} ${label.replace('.', '\\.')}$`),
+        name: new RegExp(`^(Lengua|Matemáticas|Ciencias|Geografía e Historia), .*, ${RegExp.escape(`${dayName} ${label}`)}$`),
       });
       if ((await occupant.count()) > 0) {
         target = { day, period };
@@ -64,7 +64,7 @@ test('PRD §8 demo: import, generate, score, move, conflict, pin, regenerate, ex
   const { day, period } = target!;
   const slot = `${days[day]} ${periods[period]!.label}`;
   const movedName = `${subject}, ${teacher}, ${slot}`;
-  const moved = page.getByRole('button', { name: new RegExp(`^${movedName.replace('.', '\\.')}(,|$)`) });
+  const moved = page.getByRole('button', { name: new RegExp(`^${RegExp.escape(movedName)}(,|$)`) });
   const clash = conflicts
     .getByRole('listitem')
     .filter({ hasText: `Alumnado con dos sesiones a la vez (${group}, ${slot})` })

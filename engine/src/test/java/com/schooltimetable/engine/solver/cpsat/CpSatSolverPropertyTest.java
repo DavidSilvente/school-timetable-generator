@@ -28,7 +28,8 @@ import org.junit.jupiter.api.Test;
 class CpSatSolverPropertyTest {
 
   private static final int CASES = 40;
-  private static final SolveOptions OPTIONS = new SolveOptions(Duration.ofMillis(500));
+  // Only a cap: idle, each case is proven in under 1 s, but a loaded machine needs far more.
+  private static final SolveOptions OPTIONS = new SolveOptions(Duration.ofSeconds(30));
   private static final List<String> STUDENT_SETS = List.of("A", "B", "A-fr", "A-de", "A-lab");
 
   @Test
