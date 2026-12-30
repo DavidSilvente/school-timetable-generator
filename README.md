@@ -31,7 +31,20 @@ Needs JDK 25, Docker (the tests use Testcontainers) and, for the Vite dev server
 ./gradlew check          # formatting, Error Prone, framework-free check, Java and frontend tests and lint
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same `./gradlew check` on every pull request and on pushes to `main`.
+CI (`.github/workflows/ci.yml`) runs the same `./gradlew check` on every pull request and on pushes to `main`, and the end-to-end test in a second job.
+
+### End-to-end test
+
+[`e2e/`](e2e/) walks the demo in Chromium with Playwright: import, generate, score, move, conflict, pin, regenerate and CSV export. It needs Docker (Compose 2.24 or later) and Node 24.15 or later:
+
+```sh
+cd e2e
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Playwright builds and starts the app from `docker-compose.yml` on <http://localhost:18080>, with its own Compose project and a database that starts empty, so the data of a normal run is left alone. The first run builds the image and takes several minutes. On failure, open the report with `npx playwright show-report`; CI attaches it to the run.
 
 To run without rebuilding the image:
 

@@ -8,3 +8,4 @@ frontend/dist
 **/*.iml
 **/.DS_Store
 **/.env*
+e2e

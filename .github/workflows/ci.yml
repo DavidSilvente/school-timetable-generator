@@ -28,3 +28,30 @@ jobs:
       # Formatting, Error Prone, verifyFrameworkFree, engine and app tests (Testcontainers uses the
       # runner's Docker), and the SPA's lint, tests and build with the Node that Gradle downloads.
       - run: ./gradlew check
+
+  e2e:
+    name: e2e (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Playwright builds and starts the app with Docker Compose.
+      - run: npm test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          # The traces are in test-results, the HTML report embeds a copy.
+          path: |
+            e2e/playwright-report
+            e2e/test-results
