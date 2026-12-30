@@ -17,6 +17,7 @@ import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
+import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.SoftConstraint;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
@@ -62,26 +63,38 @@ class CpSatSolverPropertyTest {
   }
 
   @Test
-  void twoRoleProblemsPassTheVerifierWithTheSameScore() {
+  void multiRoleProblemsPassTheVerifierWithTheSameScore() {
     Set<SolveStatus> statuses = EnumSet.noneOf(SolveStatus.class);
     boolean changed = false;
+    int greedySolved = 0;
     for (long seed = 0; seed < CASES; seed++) {
       long current = seed;
-      Problem problem = randomTwoRoleProblem(new Random(seed));
+      Problem problem = randomMultiRoleProblem(new Random(seed));
       SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
       statuses.add(result.status());
       if (result.timetable().isPresent()) {
         VerificationReport report = TimetableVerifier.verify(problem, result.timetable().get());
         assertThat(report.violations()).as("seed %d", current).isEmpty();
-        assertThat(result.objective()).hasValue(report.softScore().total());
+        assertThat(result.objective()).as("seed %d", current).hasValue(report.softScore().total());
         changed |= report.softScore().total(SoftConstraint.CHANGES) > 0;
+      }
+      SolveResult greedy = new GreedySolver().solve(problem, OPTIONS);
+      if (greedy.timetable().isPresent()) {
+        greedySolved++;
+        VerificationReport report = TimetableVerifier.verify(problem, greedy.timetable().get());
+        assertThat(report.violations()).as("greedy, seed %d", current).isEmpty();
+        assertThat(greedy.objective())
+            .as("greedy, seed %d", current)
+            .hasValue(report.softScore().total());
       }
     }
     assertThat(statuses).contains(SolveStatus.OPTIMAL, SolveStatus.INFEASIBLE);
     assertThat(changed).isTrue();
+    assertThat(greedySolved).isPositive();
   }
 
-  private static Problem randomTwoRoleProblem(Random random) {
+  /** Lessons of 0 to 3 roles, with Pins and a Reference that name Rooms by role. */
+  private static Problem randomMultiRoleProblem(Random random) {
     ProblemBuilder builder =
         problem()
             .room("G1", 30, "gym")
@@ -89,11 +102,17 @@ class CpSatSolverPropertyTest {
             .room("C1", 30, "court")
             .weights(random.nextInt(4), random.nextInt(4), 0, 1 + random.nextInt(3));
     List<List<String>> types =
-        List.of(List.of("gym", "court"), List.of("gym", "gym"), List.of("court"), List.of("gym"));
+        List.of(
+            List.of("gym", "court"),
+            List.of("gym", "gym"),
+            List.of("court", "gym", "gym"),
+            List.of("court"),
+            List.of());
     List<String> rooms = List.of("G1", "G2", "C1");
     List<Assignment> reference = new ArrayList<>();
-    for (int i = 0; i < 4 + random.nextInt(5); i++) {
+    for (int i = 0; i < 3 + random.nextInt(5); i++) {
       String id = "L" + i;
+      List<String> roles = types.get(random.nextInt(types.size()));
       builder
           .teacher("T" + i)
           .classGroup("A" + i, 20)
@@ -102,15 +121,27 @@ class CpSatSolverPropertyTest {
               List.of("T" + i),
               List.of("A" + i),
               random.nextInt(3) == 0 ? List.of(2, 1) : List.of(1, 1),
-              types.get(random.nextInt(types.size())));
+              roles);
+      if (random.nextInt(3) == 0) {
+        String[] pinned = new String[roles.size()];
+        for (int role = 0; role < pinned.length; role++) {
+          if (random.nextBoolean()) {
+            pinned[role] = roles.get(role).equals("court") ? "C1" : "G" + (1 + random.nextInt(2));
+          }
+        }
+        // Period 0 or 1, so that a Double period still fits.
+        builder.pinRooms(id, 0, random.nextInt(2), random.nextInt(2), pinned);
+      }
       reference.add(
           atRooms(
               id,
               0,
               random.nextInt(2),
               random.nextInt(2),
-              rooms.get(random.nextInt(3)),
-              rooms.get(random.nextInt(3))));
+              random
+                  .ints(random.nextInt(4), 0, rooms.size())
+                  .mapToObj(rooms::get)
+                  .toArray(String[]::new)));
     }
     return builder
         .grid(

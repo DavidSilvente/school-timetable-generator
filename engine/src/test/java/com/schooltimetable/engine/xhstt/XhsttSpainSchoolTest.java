@@ -2,10 +2,17 @@ package com.schooltimetable.engine.xhstt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.schooltimetable.engine.model.Problem;
+import com.schooltimetable.engine.solver.SolveOptions;
+import com.schooltimetable.engine.solver.SolveResult;
+import com.schooltimetable.engine.solver.cpsat.CpSatSolver;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,6 +49,38 @@ class XhsttSpainSchoolTest {
             durations -> assertThat(durations.stream().mapToInt(d -> d).sum()).isEqualTo(439));
     assertThat(instance.constraints()).hasSize(79);
     assertThat(instance.constraints()).filteredOn(c -> c.header().required()).hasSize(62);
+  }
+
+  @Test
+  void theClosingLessonsHoldTheUnavailableRoomsAndStayOutOfTheSolution() {
+    XhsttInstance instance = archive.instances().getFirst();
+    XhsttImport imported = XhsttImport.of(instance);
+    Problem problem = imported.problem();
+
+    Set<String> unavailable = new TreeSet<>();
+    for (XhsttConstraint constraint : instance.constraints()) {
+      if (constraint instanceof XhsttConstraint.AvoidUnavailableTimes c && c.header().required()) {
+        c.resources().stream()
+            .filter(r -> problem.room(r).isPresent())
+            .forEach(r -> c.times().forEach(time -> unavailable.add(r + " " + time)));
+      }
+    }
+    int periods = problem.timeGrid().periodCount();
+    assertThat(unavailable).isNotEmpty();
+    assertThat(problem.pins())
+        .extracting(pin ->
+            pin.roomId().orElseThrow()
+                + " "
+                + instance.times().get(pin.start().day() * periods + pin.start().period()))
+        .containsExactlyInAnyOrderElementsOf(unavailable);
+
+    SolveResult result = new CpSatSolver().solve(problem, new SolveOptions(Duration.ofSeconds(60)));
+    XhsttSolution solution = imported.solution(result.timetable().orElseThrow());
+
+    assertThat(solution.events())
+        .extracting(XhsttSolution.SolutionEvent::event)
+        .allMatch(instance.events()::containsKey);
+    assertThat(XhsttEvaluator.evaluate(instance, solution).infeasibility()).isZero();
   }
 
   @ParameterizedTest(name = "{0}: {1} / {2}")
