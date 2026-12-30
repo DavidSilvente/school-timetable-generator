@@ -1,0 +1,9 @@
+# Laid over ../docker-compose.yml: its own port, and a database that starts empty on every run.
+services:
+  db:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql
+  app:
+    ports: !override
+      - "127.0.0.1:18080:8080"
