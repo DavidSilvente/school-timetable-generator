@@ -271,6 +271,69 @@ class XhsttEvaluatorTest {
     assertRejected(part("B", 1, "Mon1", "R1"), "Room");
   }
 
+  @Test
+  void rejectsASolutionWhosePartsWouldExhaustTheHeap() {
+    XhsttArchive read = preassignedToB(50_000, 1, "<Event Reference=\"B\"/>".repeat(5_000));
+
+    assertTooMuchLoadingWork(read);
+  }
+
+  @Test
+  void loadsASolutionUpToTheWorkBoundAndRejectsOneStepMore() {
+    // A: (1 + 2 resources) * duration 2 = 6. B: (1 + 49 996) * duration 2 = 99 994.
+    String onTime = part("B", 1, "Mon1", null) + part("B", 1, "Mon2", null);
+
+    assertThat(evaluateFirst(preassignedToB(49_996, 2, onTime)).infeasibility()).isZero();
+    assertTooMuchLoadingWork(preassignedToB(49_997, 2, onTime));
+    // An event absent from the solution is loaded all the same.
+    assertTooMuchLoadingWork(preassignedToB(49_997, 2, ""));
+  }
+
+  @Test
+  void rejectsASolutionThatAssignsTooManyRoles() {
+    // Every assigned role is searched for among all the resources: 401 * (1 + 400) steps.
+    StringBuilder slots = new StringBuilder();
+    StringBuilder assigned = new StringBuilder();
+    for (int i = 0; i < 400; i++) {
+      slots.append(
+          "<Resource><Role>%d</Role><ResourceType Reference=\"Teacher\"/></Resource>".formatted(i));
+      assigned.append("<Resource Reference=\"T1\"><Role>%d</Role></Resource>".formatted(i));
+    }
+    String solution = "<Event Reference=\"B\"><Resources>" + assigned + "</Resources></Event>";
+    XhsttArchive read =
+        XhsttXml.read(
+            archive("", solution)
+                .replace(
+                    "<Resources><Resource Reference=\"T1\"/></Resources>",
+                    "<Resources>" + slots + "</Resources>"));
+
+    assertTooMuchLoadingWork(read);
+  }
+
+  /** Event B, lasting {@code duration}, preassigned to T1 {@code times} times over. */
+  private static XhsttArchive preassignedToB(int times, int duration, String solution) {
+    StringBuilder resources = new StringBuilder();
+    for (int left = times; left > 0; left -= 10_000) {
+      resources
+          .append("<Resources>")
+          .append("<Resource Reference=\"T1\"/>".repeat(Math.min(left, 10_000)))
+          .append("</Resources>");
+    }
+    return XhsttXml.read(
+        archive("", solution)
+            .replace(
+                "<Duration>1</Duration><Course", "<Duration>" + duration + "</Duration><Course")
+            .replace("<Resources><Resource Reference=\"T1\"/></Resources>", resources));
+  }
+
+  private static void assertTooMuchLoadingWork(XhsttArchive read) {
+    assertThatThrownBy(() -> evaluateFirst(read))
+        .isInstanceOf(XhsttFormatException.class)
+        .hasMessage(
+            "Loading the solution needs more than 100000 steps of work"
+                + " (resources x (duration + assigned roles) over its solution events)");
+  }
+
   private static void assertRejected(String solution, String named) {
     XhsttArchive read = XhsttXml.read(archive("", solution));
     assertThatThrownBy(() -> evaluateFirst(read))

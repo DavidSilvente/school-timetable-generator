@@ -31,7 +31,7 @@ public final class XhsttReader {
   private static final int MAX_TIMES = 1_000;
   private static final int MAX_DURATION = 1_000;
   private static final int MAX_ENTITIES = 10_000;
-  private static final int MAX_WORK = 100_000;
+  static final int MAX_WORK = 100_000;
   private static final int MAX_POINTS = 100_000;
 
   private long work;
