@@ -1,4 +1,4 @@
-# XHSTT SpainSchool, phase 1 and phase 2 wave 1
+# XHSTT SpainSchool, phase 1 and phase 2 waves 1 and 2 (front C)
 
 Run on 2026-12-30. The engine solves the part of the XHSTT
 [SpainSchool](https://www.utwente.nl/en/eemcs/dmmp/hstt/datasets/Spain/SpainSchool/)
@@ -6,7 +6,11 @@ instance that its model expresses, and an own evaluator scores the result with
 the XHSTT cost function. Phase 1 changed no model constraint, verifier rule or
 solver. Wave 1 of phase 2 changed the [formalization](formalization.md), the
 Verifier and the solvers for S3: Teachers and Class groups take weighted
-Undesired sets. The results below are those of wave 1.
+Undesired sets. Front C of wave 2 changed them for Teacher limits: a maximum of
+busy days (S5, H11) and of busy Periods a day (S6, H12). The results below are
+those of this front alone on main. Front A (Room roles, PR #28) and front B
+(spread rules) are on separate branches, and the figures change when they
+combine.
 
 The evaluator reproduces the cost of all five solutions shipped with the
 instance, among them FET's (infeasibility 3, objective 5966) and the best
@@ -90,74 +94,82 @@ with and without it.
 ## Results
 
 Apple M4, 10 cores, macOS 27.2.1, one JVM, no other build or test ran
-alongside. Time limit 60 s. `uptime` load averages (1 / 5 / 15 min) went from
-2.09 / 11.00 / 13.43 before the first solve to 7.18 / 11.26 / 13.44 after the
-last. The 5 and 15 minute averages still carried load tests run minutes earlier
-on another branch.
+alongside: the run waited for a 1 minute load below 3, and a CPU sampler every
+15 s showed only the test JVM busy. Time limit 60 s. `uptime` load averages
+(1 / 5 / 15 min) went from 2.91 / 12.36 / 14.62 before the first solve to
+10.27 / 13.09 / 14.79 after the last. The 5 and 15 minute averages still carried
+earlier runs.
 
 | Solve | `uptime` before → after | Status, time | Our score | XHSTT without post-solve | with post-solve |
 |---|---|---|---|---|---|
-| Greedy | 2.09 11.00 13.43 → 2.09 11.00 13.43 | `UNKNOWN`, 0.2 s | — | — | — |
-| CP-SAT 1 | 2.00 10.54 13.23 → 4.24 10.86 13.33 | `OPTIMAL`, 5.7 s | 0 | 33 / 4928 | 7 / 4928 |
-| CP-SAT 2 | 4.24 10.86 13.33 → 5.02 10.91 13.33 | `OPTIMAL`, 4.3 s | 0 | 33 / 4705 | 4 / 4705 |
-| CP-SAT 3 | 5.02 10.91 13.33 → 7.18 11.26 13.44 | `OPTIMAL`, 4.3 s | 0 | 33 / 4888 | 3 / 4888 |
+| Greedy | 2.91 12.36 14.62 → 2.91 12.36 14.62 | `UNKNOWN`, 0.3 s | — | — | — |
+| CP-SAT 1 | 3.36 12.15 14.52 → 6.85 12.73 14.71 | `OPTIMAL`, 8.0 s | 0 | 33 / 4200 | 7 / 4200 |
+| CP-SAT 2 | 6.85 12.73 14.71 → 9.24 12.94 14.75 | `OPTIMAL`, 10.4 s | 0 | 33 / 3414 | 6 / 3414 |
+| CP-SAT 3 | 9.24 12.94 14.75 → 10.27 13.09 14.79 | `OPTIMAL`, 8.5 s | 0 | 33 / 2956 | 9 / 2956 |
 | FET 5.16.0 (shipped) | | | | 3 / 5966 | |
 | Best published (shipped) | | | | 0 / 335 | |
 
 Costs are infeasibility / objective. Every timetable passed the Verifier with
 no hard violation and a Soft score equal to the solver's objective. All solves
-proved optimality in under 6 s, so other time limits were not measured. Greedy
+proved optimality in under 11 s, so other time limits were not measured. Greedy
 has no backtracking and found no complete timetable.
 
-The objective fell from 13539–13632 in phase 1 to 4705–4928. It now beats FET's
-5966, but it is still about 14 times the best published 335, and infeasibility
-is no better than FET's: 3 in one run, 4 and 7 in the others. Of the instance's
-soft constraints the solver sees only `last-hour`: a timetable that keeps it and
-the hard daily limit of `courses` scores 0, and the rest of its XHSTT objective
-is incidental.
+Against wave 1, the objective went from 4705–4928 to 2956–4200, and
+ClusterBusyTimes from 900 to 0. It beats FET's 5966 but is still about 9 to 13
+times the best published 335. Infeasibility after post-solve went from 3–7 to
+6–9, worse than FET's 3 in every run, and solve times from 4.3–5.7 s to
+8.0–10.4 s. Of the instance's soft constraints the solver now sees `last-hour`,
+ClusterBusyTimes and LimitBusyTimes: a timetable that keeps them and the hard
+daily limit of `courses` scores 0, and the rest of its XHSTT objective, all
+SpreadEvents, is incidental.
 
 ### Cost by constraint
 
 | Constraint | Cost in runs 1 / 2 / 3 |
 |---|---|
 | AvoidUnavailableTimes `last-hour` | 0 / 0 / 0 |
-| SpreadEvents `links` | 2700 / 2300 / 2500 |
-| SpreadEvents `100_3` | 780 / 910 / 930 |
-| ClusterBusyTimes (all six) | 900 / 900 / 900 |
-| SpreadEvents `MWF_95` | 270 / 260 / 260 |
-| SpreadEvents, the other six | 278 / 335 / 298 |
+| ClusterBusyTimes (all six) | 0 / 0 / 0 |
 | LimitBusyTimes | 0 / 0 / 0 |
+| SpreadEvents `links` | 2700 / 2100 / 1600 |
+| SpreadEvents `100_3` | 950 / 800 / 750 |
+| SpreadEvents `MWF_95` | 265 / 240 / 285 |
+| SpreadEvents, the other six | 285 / 274 / 321 |
 
 ### The remaining infeasibility
 
 Without post-solve, 33 is the duration of the 17 events whose PISTA is left
-unassigned. With it, 7, 4 and 3 Sessions stay open, against 1 in phase 1:
+unassigned. With it, 7, 6 and 9 Sessions stay open, against 7, 4 and 3 in
+wave 1 and 1 in phase 1:
 
 | Run | Left open |
 |---|---|
-| 1 | `Event329` `Dijous_6`; `Event333` `Dilluns_6`; `Event335` `Dimarts_6`; `Event339` `Dimecres_6`; `Event356` `Dimarts_6`, `Dimecres_6`; `Event362` `Dilluns_6` |
-| 2 | `Event333` `Dilluns_6`; `Event341` `Dijous_6`; `Event345` `Dimarts_6`; `Event362` `Dimarts_6` |
-| 3 | `Event333` `Dilluns_6`; `Event356` `Dimarts_6`; `Event362` `Dilluns_1` |
+| 1 | `Event329` `Dimarts_6`, `Dijous_6`; `Event347` `Dilluns_6`, `Dimarts_6`; `Event349` `Dijous_6`; `Event358` `Divendres_5`, `Dilluns_6` |
+| 2 | `Event333` `Dilluns_6`; `Event335` `Divendres_5`; `Event345` `Dijous_6`; `Event358` `Divendres_5`; `Event366` `Dijous_1`; `Event546` `Dimarts_6` |
+| 3 | `Event329` `Dimarts_6`, `Dijous_6`; `Event339` `Dimecres_6`, `Dilluns_6`; `Event343` `Dilluns_6`, `Dijous_6`; `Event347` `Dimarts_6`; `Event356` `Dimecres_6`; `Event366` `Dilluns_3` |
 
 The PISTA role is not in the model, so the solver does not keep a court free for
 these events. Avoiding the last Period leaves classes fewer times, which likely
-packs PISTA events into times where no court is free and available; 13 of the 14
+packs PISTA events into times where no court is free and available; 17 of the 22
 open Sessions are in the sixth Period. How many stay open depends on the
 timetable found, so `XhsttRunTest` asserts only fewer than 33 with post-solve,
-and that `last-hour` costs 0, the same as our S3.
+that `last-hour` costs 0, and that each Teacher limit term of our score is the
+XHSTT cost of the constraint it maps.
 
 ## Phase 2
 
-Wave 1 did the Undesired sets of Class groups, which express `last-hour`. What
-remains, by what each would recover, infeasibility first:
+Wave 1 did the Undesired sets of Class groups, which express `last-hour`. The
+items of wave 2:
 
 1. **Two Rooms per Session** (a list of required Room types): the only hard gap
-   left, and the cause of the infeasibility of 3–7.
+   left on this branch, and the cause of the infeasibility of 6–9. Front A,
+   PR #28.
 2. **SpreadEvents over groups of events and sets of days**, with minimum and
-   maximum (about 3800–4000, of which `links` 2300–2700).
+   maximum (about 3000–4200 in these runs, of which `links` 1600–2700).
+   Front B.
+3. **A maximum of days per Teacher**, which expresses ClusterBusyTimes (900
+   before): done in front C.
+4. **A maximum of Periods a day per Teacher** (PRD D3), which expresses
+   LimitBusyTimes: done in front C.
 
-Wave 2 did the Teacher limits, which express ClusterBusyTimes (a maximum of
-days, 900 before) and LimitBusyTimes (a daily maximum, PRD D3).
-
-The soft ones need a weight per constraint: today only S3 and the Teacher
-limits have one.
+The soft ones need a weight per constraint: on this branch only S3 and the
+Teacher limits have one.
