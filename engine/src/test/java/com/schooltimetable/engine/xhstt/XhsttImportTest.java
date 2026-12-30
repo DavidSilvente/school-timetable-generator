@@ -192,6 +192,37 @@ class XhsttImportTest {
   }
 
   @Test
+  void reportsSoftUnavailabilityOnARoomAsDropped() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                List.of(event("A", 1, pre("C1"), pre("T1"), open("Gym"))),
+                new XhsttConstraint.PreferResources(
+                    hard("gyms"), List.of("A"), Set.of("G1", "G2"), "Gym"),
+                unavailable(soft("roomWish"), "G1", "Tue2")));
+
+    assertThat(imported.dropped())
+        .containsExactly(
+            new XhsttImport.Dropped("roomWish", "AvoidUnavailableTimesConstraint", false, 5, 1));
+  }
+
+  @Test
+  void dropsHardButNotSoftUnavailabilityOfAClassGroup() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                unavailable(hard("classOff"), "C1", "Mon1"),
+                unavailable(soft("classWish"), "C1", "Tue2")));
+
+    assertThat(imported.dropped())
+        .containsExactly(
+            new XhsttImport.Dropped("classOff", "AvoidUnavailableTimesConstraint", true, 1, 1));
+    assertThat(imported.problem().studentSet("C1").orElseThrow().undesiredSets())
+        .containsExactly(new UndesiredSet(Set.of(new Slot(1, 1)), 5));
+  }
+
+  @Test
   void mapsAHardSpreadToS2OnlyWhenItMeansTheSame() {
     List<XhsttConstraint> inexact =
         List.of(

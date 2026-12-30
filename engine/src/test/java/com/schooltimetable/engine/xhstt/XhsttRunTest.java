@@ -10,6 +10,7 @@ import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
+import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
 import com.schooltimetable.engine.solver.cpsat.CpSatSolver;
 import com.schooltimetable.engine.solver.greedy.GreedySolver;
@@ -60,6 +61,8 @@ class XhsttRunTest {
       assertThat(costs).isPresent();
       assertThat(costs.get().withoutPostSolve().infeasibility()).isEqualTo(33);
       assertThat(costs.get().withPostSolve().infeasibility()).isLessThan(33);
+      // last-hour reaches 0 only if CP-SAT proves optimality within the limit.
+      assertThat(costs.get().status()).isEqualTo(SolveStatus.OPTIMAL);
       assertThat(lastHourCost(costs.get().withoutPostSolve())).isZero();
     }
   }
@@ -117,7 +120,7 @@ class XhsttRunTest {
         .sum();
   }
 
-  private record Costs(XhsttCost withoutPostSolve, XhsttCost withPostSolve) {}
+  private record Costs(SolveStatus status, XhsttCost withoutPostSolve, XhsttCost withPostSolve) {}
 
   private static Optional<Costs> run(
       String name, Solver solver, XhsttInstance instance, XhsttImport imported)
@@ -147,7 +150,7 @@ class XhsttRunTest {
     completed.events().stream()
         .filter(part -> isOpen(instance, part))
         .forEach(part -> System.out.printf("  left open: %s at %s%n", part.event(), part.time()));
-    return Optional.of(new Costs(withoutPostSolve, withPostSolve));
+    return Optional.of(new Costs(result.status(), withoutPostSolve, withPostSolve));
   }
 
   private static boolean isOpen(XhsttInstance instance, XhsttSolution.SolutionEvent part) {
