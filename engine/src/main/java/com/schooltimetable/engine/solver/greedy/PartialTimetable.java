@@ -9,11 +9,11 @@ import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.TimeGrid;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -45,8 +45,8 @@ final class PartialTimetable {
     return placed.get(id).assignment();
   }
 
-  /** Whether the Session can take this start and Room without breaking H1–H3, H5 or H10. */
-  boolean canPlace(Session session, Slot start, Optional<String> roomId) {
+  /** Whether the Session can take this start and these Rooms without breaking H1–H3, H5 or H10. */
+  boolean canPlace(Session session, Slot start, List<String> roomIds) {
     if (!grid.fits(start, session.length())) {
       return false;
     }
@@ -59,7 +59,7 @@ final class PartialTimetable {
       }
       for (Placed other : occupants.getOrDefault(slot, List.of())) {
         if (clash(lesson, other.session().lesson())
-            || (roomId.isPresent() && roomId.equals(other.assignment().roomId()))) {
+            || !Collections.disjoint(roomIds, other.assignment().roomIds())) {
           return false;
         }
       }
@@ -74,8 +74,8 @@ final class PartialTimetable {
   }
 
   /** Places the Session and returns the increase of the weighted soft score. */
-  long place(Session session, Slot start, Optional<String> roomId) {
-    Assignment assignment = new Assignment(session.id(), start, roomId);
+  long place(Session session, Slot start, List<String> roomIds) {
+    Assignment assignment = new Assignment(session.id(), start, roomIds);
     Placed added = new Placed(session, assignment);
     placed.put(session.id(), added);
     int day = start.day();
@@ -166,10 +166,9 @@ final class PartialTimetable {
     if (before == null) {
       return false;
     }
+    int referenced = Math.min(session.lesson().roomTypes().size(), before.roomIds().size());
     boolean otherRoom =
-        session.lesson().roomType().isPresent()
-            && before.roomId().isPresent()
-            && !before.roomId().equals(now.roomId());
+        !before.roomIds().subList(0, referenced).equals(now.roomIds().subList(0, referenced));
     return otherRoom || !before.start().equals(now.start());
   }
 }

@@ -1,19 +1,23 @@
 package com.schooltimetable.engine.solver.cpsat;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.schooltimetable.engine.ProblemBuilder;
 import com.schooltimetable.engine.model.Assignment;
+import com.schooltimetable.engine.model.Period;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
+import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.SoftConstraint;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
@@ -56,6 +60,96 @@ class CpSatSolverPropertyTest {
     // Guards against a generator too weak to exercise the property.
     assertThat(statuses).contains(SolveStatus.OPTIMAL, SolveStatus.INFEASIBLE);
     assertThat(penalised).containsExactlyInAnyOrder(SoftConstraint.values());
+  }
+
+  @Test
+  void multiRoleProblemsPassTheVerifierWithTheSameScore() {
+    Set<SolveStatus> statuses = EnumSet.noneOf(SolveStatus.class);
+    boolean changed = false;
+    int greedySolved = 0;
+    for (long seed = 0; seed < CASES; seed++) {
+      long current = seed;
+      Problem problem = randomMultiRoleProblem(new Random(seed));
+      SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
+      statuses.add(result.status());
+      if (result.timetable().isPresent()) {
+        VerificationReport report = TimetableVerifier.verify(problem, result.timetable().get());
+        assertThat(report.violations()).as("seed %d", current).isEmpty();
+        assertThat(result.objective()).as("seed %d", current).hasValue(report.softScore().total());
+        changed |= report.softScore().total(SoftConstraint.CHANGES) > 0;
+      }
+      SolveResult greedy = new GreedySolver().solve(problem, OPTIONS);
+      if (greedy.timetable().isPresent()) {
+        greedySolved++;
+        VerificationReport report = TimetableVerifier.verify(problem, greedy.timetable().get());
+        assertThat(report.violations()).as("greedy, seed %d", current).isEmpty();
+        assertThat(greedy.objective())
+            .as("greedy, seed %d", current)
+            .hasValue(report.softScore().total());
+      }
+    }
+    assertThat(statuses).contains(SolveStatus.OPTIMAL, SolveStatus.INFEASIBLE);
+    assertThat(changed).isTrue();
+    assertThat(greedySolved).isPositive();
+  }
+
+  /** Lessons of 0 to 3 roles, with Pins and a Reference that name Rooms by role. */
+  private static Problem randomMultiRoleProblem(Random random) {
+    ProblemBuilder builder =
+        problem()
+            .room("G1", 30, "gym")
+            .room("G2", 30, "gym")
+            .room("C1", 30, "court")
+            .weights(random.nextInt(4), random.nextInt(4), 0, 1 + random.nextInt(3));
+    List<List<String>> types =
+        List.of(
+            List.of("gym", "court"),
+            List.of("gym", "gym"),
+            List.of("court", "gym", "gym"),
+            List.of("court"),
+            List.of());
+    List<String> rooms = List.of("G1", "G2", "C1");
+    List<Assignment> reference = new ArrayList<>();
+    for (int i = 0; i < 3 + random.nextInt(5); i++) {
+      String id = "L" + i;
+      List<String> roles = types.get(random.nextInt(types.size()));
+      builder
+          .teacher("T" + i)
+          .classGroup("A" + i, 20)
+          .lesson(
+              id,
+              List.of("T" + i),
+              List.of("A" + i),
+              random.nextInt(3) == 0 ? List.of(2, 1) : List.of(1, 1),
+              roles);
+      if (random.nextInt(3) == 0) {
+        String[] pinned = new String[roles.size()];
+        for (int role = 0; role < pinned.length; role++) {
+          if (random.nextBoolean()) {
+            pinned[role] = roles.get(role).equals("court") ? "C1" : "G" + (1 + random.nextInt(2));
+          }
+        }
+        // Period 0 or 1, so that a Double period still fits.
+        builder.pinRooms(id, 0, random.nextInt(2), random.nextInt(2), pinned);
+      }
+      reference.add(
+          atRooms(
+              id,
+              0,
+              random.nextInt(2),
+              random.nextInt(2),
+              random
+                  .ints(random.nextInt(4), 0, rooms.size())
+                  .mapToObj(rooms::get)
+                  .toArray(String[]::new)));
+    }
+    return builder
+        .grid(
+            new TimeGrid(
+                List.of("Mon", "Tue"),
+                List.of(new Period("P1", false), new Period("P2", false), new Period("P3", false))))
+        .reference(reference.toArray(Assignment[]::new))
+        .build();
   }
 
   private static Problem randomProblem(Random random) {

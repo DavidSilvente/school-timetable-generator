@@ -71,13 +71,19 @@ group in different Divisions. Subgroups of different Class groups never
 overlap.
 
 **Room** (aula, espacio):
-A place with a capacity and a Room type. Only Lessons that require a Room
-type are given a Room; every other Lesson takes place in the Class group's
+A place with a capacity and a Room type. Only Lessons that require Room
+types are given Rooms; every other Lesson takes place in the Class group's
 own classroom, which is not modeled (PRD A7, Spanish reference instance: 4
 Rooms for 21 Class groups).
 
 **Room type** (tipo de aula):
 A label such as "lab", "gym" or "computer room". A Room has exactly one.
+
+**Room role** (rol de aula):
+One entry of the Room types a Lesson requires. Each of its Sessions takes one
+Room of that type per role, a different Room for each role. A Lesson may
+repeat a type, such as two gyms. The web app and the CSV import give a Lesson
+at most one.
 
 ### Teaching
 
@@ -87,7 +93,7 @@ What is taught, such as Mathematics. A label: requirements live in Lessons.
 **Lesson** (carga lectiva, docencia):
 A Subject taught by one or more Teachers to one or more pairwise
 non-overlapping Student sets, with a list of Session lengths whose sum is the
-weekly load, and an optional required Room type. Example: Mathematics, Ana,
+weekly load, and the Room types it requires, if any. Example: Mathematics, Ana,
 1.º ESO A, lengths [1, 1, 1, 1].
 _Avoid_: Course, class, assignment
 
@@ -133,12 +139,12 @@ cannot be moved; a regeneration from it creates a new Timetable.
 _Avoid_: Snapshot, revision
 
 **Assignment** (asignación):
-A Session placed at a starting Slot, with a Room when its Lesson requires a
-Room type.
+A Session placed at a starting Slot, with one Room per Room role of its
+Lesson.
 
 **Pin** (bloqueo):
-A fixed Assignment the engine must keep: a starting Slot, and optionally a
-Room (H8).
+A fixed Assignment the engine must keep: a starting Slot, and optionally the
+Room of any Room role (H8).
 _Avoid_: Lock, freeze
 
 **Reference timetable** (horario de referencia):
@@ -165,8 +171,8 @@ The sum of all Penalties. Lower is better.
 **Target** (casilla posible):
 A possible start of one Session, the rest of the Timetable unchanged. It is
 valid when moving the Session there leaves it in no Hard constraint violation,
-and then carries the Room to use: the current one if it serves, else the first
-compatible free one.
+and then carries the Rooms to use, one per Room role: the current ones that
+serve, else the first compatible free ones.
 
 **Feasible** (válido):
 A Timetable with no Hard constraint violation.

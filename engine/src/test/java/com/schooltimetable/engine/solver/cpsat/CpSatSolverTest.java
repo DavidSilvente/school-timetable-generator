@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.solver.cpsat;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -708,5 +709,68 @@ class CpSatSolverTest {
   private static void infeasible(Problem problem) {
     SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
     assertThat(result.status()).isEqualTo(SolveStatus.INFEASIBLE);
+  }
+
+  // Several Room types per Lesson
+
+  private static ProblemBuilder gymAndCourt(int periods, List<String> types) {
+    return problem()
+        .grid(grid(1, periods))
+        .teacher("T")
+        .teacher("U")
+        .classGroup("G", 20)
+        .classGroup("H", 20)
+        .room("court", 30, "court")
+        .room("gym1", 30, "gym")
+        .lesson("L", List.of("T"), List.of("G"), List.of(1), types);
+  }
+
+  @Test
+  void assignsOneRoomPerRole() {
+    SolveResult result = solved(gymAndCourt(1, List.of("gym", "court")).build());
+
+    assertThat(assignments(result).getFirst().roomIds()).containsExactly("gym1", "court");
+  }
+
+  @Test
+  void oneRoomDoesNotCoverTwoRolesOfASession() {
+    infeasible(gymAndCourt(1, List.of("gym", "gym")).build());
+    solved(gymAndCourt(1, List.of("gym", "gym")).room("gym2", 30, "gym").build());
+  }
+
+  @Test
+  void theRoomOfASecondRoleIsNotSharedWithAnotherSession() {
+    ProblemBuilder builder =
+        gymAndCourt(1, List.of("gym", "court"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), "court");
+
+    infeasible(builder.build());
+  }
+
+  @Test
+  void keepsThePinnedRoomOfTheSecondRole() {
+    SolveResult result =
+        solved(
+            gymAndCourt(1, List.of("gym", "gym"))
+                .room("gym2", 30, "gym")
+                .pinRooms("L", 0, 0, 0, null, "gym1")
+                .build());
+
+    assertThat(assignments(result).getFirst().roomIds()).containsExactly("gym2", "gym1");
+  }
+
+  @Test
+  void keepsTheReferenceRoomsOfEveryRole() {
+    SolveResult result =
+        solved(
+            gymAndCourt(2, List.of("gym", "gym"))
+                .room("gym2", 30, "gym")
+                .room("gym3", 30, "gym")
+                .weights(0, 0, 0, 5)
+                .reference(atRooms("L", 0, 0, 1, "gym3", "gym2"))
+                .build());
+
+    assertThat(result.objective()).hasValue(0);
+    assertThat(assignments(result).getFirst().roomIds()).containsExactly("gym3", "gym2");
   }
 }

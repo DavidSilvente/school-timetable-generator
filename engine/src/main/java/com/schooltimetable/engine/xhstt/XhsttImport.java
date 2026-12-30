@@ -3,9 +3,10 @@ package com.schooltimetable.engine.xhstt;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Lesson;
 import com.schooltimetable.engine.model.Period;
+import com.schooltimetable.engine.model.Pin;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
-import com.schooltimetable.engine.model.SimultaneousBlock;
+import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
 import com.schooltimetable.engine.model.StudentGroup;
@@ -32,11 +33,11 @@ import java.util.stream.IntStream;
  * The part of an XHSTT instance that the engine's model expresses, as a {@link Problem}; see
  * docs/xhstt.md for the mapping.
  *
- * <p>Every event becomes a Lesson of one-period Sessions. A session holds one Room, so an event
- * keeps at most one role to assign. A preassigned resource that is never assigned is a Teacher; one
- * that may also be assigned is held by a placeholder Lesson in a Simultaneous block with the event.
- * The placeholder takes any Room of that type, so unless the event preassigns them all, the Room is
- * reported as dropped from AvoidClashes.
+ * <p>Every event becomes a Lesson of one-period Sessions with one Room type per role to assign,
+ * named after the role. A preassigned resource that is never assigned is a Teacher; one that may
+ * also be assigned adds a Room type to the Lesson. That role takes any Room of the type, so unless
+ * the event preassigns them all, the Room is reported as dropped from AvoidClashes. A time at which
+ * a Room is unavailable is a Lesson pinned there that holds it.
  */
 public final class XhsttImport {
 
@@ -59,7 +60,7 @@ public final class XhsttImport {
   private final XhsttInstance instance;
   private final int periods;
   private final Map<String, Set<String>> requiredUnavailableTimes = new HashMap<>();
-  private final Map<String, String> keptRole = new HashMap<>();
+  private final Map<String, List<String>> openRoles = new HashMap<>();
   private final Map<String, String> roomTypes = new LinkedHashMap<>();
   private final boolean spreadExpressed;
   private final Problem problem;
@@ -71,8 +72,8 @@ public final class XhsttImport {
     // 1. From the instance alone.
     this.periods = periods();
     collectRequiredUnavailableTimes();
-    // 2. Needs the unavailable times; sets the kept roles and the Room types.
-    chooseRoomRoles();
+    // 2. Sets the open roles and the Room types.
+    collectRoomRoles();
     // 3. Needs the Room types.
     requireAvoidClashes();
     this.spreadExpressed = spreadExpressed();
@@ -100,56 +101,24 @@ public final class XhsttImport {
     return Collections.unmodifiableList(dropped);
   }
 
-  /** A Timetable of {@link #problem()} as a solution of the instance, dropped roles left open. */
+  /** A Timetable of {@link #problem()} as a solution of the instance. */
   public XhsttSolution solution(Timetable timetable) {
     List<XhsttSolution.SolutionEvent> events = new ArrayList<>();
     for (Assignment assignment : timetable.assignments()) {
       String id = assignment.session().lessonId();
       if (instance.events().containsKey(id)) {
         Slot start = assignment.start();
-        Map<String, String> resources =
-            assignment.roomId().map(room -> Map.of(keptRole.get(id), room)).orElse(Map.of());
+        List<String> roles = openRoles.getOrDefault(id, List.of());
+        Map<String, String> resources = new LinkedHashMap<>();
+        for (int i = 0; i < roles.size(); i++) {
+          resources.put(roles.get(i), assignment.roomIds().get(i));
+        }
         events.add(
             new XhsttSolution.SolutionEvent(
                 id, 1, instance.times().get(start.day() * periods + start.period()), resources));
       }
     }
     return new XhsttSolution(instance.id(), events);
-  }
-
-  /**
-   * Fills the dropped room roles of a {@link #solution} with a Room that is free and available at
-   * that time, where there is one. Nothing is moved.
-   */
-  public XhsttSolution assignDroppedRoles(XhsttSolution solution) {
-    Map<String, Set<String>> taken = new HashMap<>();
-    for (XhsttSolution.SolutionEvent part : solution.events()) {
-      Set<String> at = taken.computeIfAbsent(part.time(), t -> new HashSet<>());
-      at.addAll(part.resources().values());
-      for (XhsttInstance.EventResource slot : instance.events().get(part.event()).resources()) {
-        if (slot.resource() != null) {
-          at.add(slot.resource());
-        }
-      }
-    }
-    List<XhsttSolution.SolutionEvent> events = new ArrayList<>();
-    for (XhsttSolution.SolutionEvent part : solution.events()) {
-      Map<String, String> resources = new LinkedHashMap<>(part.resources());
-      for (XhsttInstance.EventResource slot : instance.events().get(part.event()).resources()) {
-        if (slot.resource() == null && !slot.role().equals(keptRole.get(part.event()))) {
-          for (String room : allowed(part.event(), slot)) {
-            if (!requiredUnavailableTimes.getOrDefault(room, Set.of()).contains(part.time())
-                && taken.get(part.time()).add(room)) {
-              resources.put(slot.role(), room);
-              break;
-            }
-          }
-        }
-      }
-      events.add(
-          new XhsttSolution.SolutionEvent(part.event(), part.duration(), part.time(), resources));
-    }
-    return new XhsttSolution(solution.instance(), events);
   }
 
   private void collectRequiredUnavailableTimes() {
@@ -192,41 +161,25 @@ public final class XhsttImport {
     return allowed;
   }
 
-  /**
-   * Keeps, per event, the open role whose rooms are unavailable the least; ties go to the first.
-   */
-  private void chooseRoomRoles() {
+  private void collectRoomRoles() {
     Map<String, Set<String>> byRole = new HashMap<>();
     for (XhsttInstance.Event event : instance.events().values()) {
-      XhsttInstance.EventResource kept = null;
-      long fewest = Long.MAX_VALUE;
       for (XhsttInstance.EventResource slot : event.resources()) {
         if (slot.resource() != null) {
           continue;
         }
-        long closed =
-            allowed(event.id(), slot).stream()
-                .mapToLong(r -> requiredUnavailableTimes.getOrDefault(r, Set.of()).size())
-                .sum();
-        if (closed < fewest) {
-          fewest = closed;
-          kept = slot;
+        String role = slot.role();
+        openRoles.computeIfAbsent(event.id(), e -> new ArrayList<>()).add(role);
+        Set<String> rooms = allowed(event.id(), slot);
+        byRole.putIfAbsent(role, rooms);
+        if (!byRole.get(role).equals(rooms)) {
+          throw unsupported("role " + role + " allows different rooms in different events");
         }
-      }
-      if (kept == null) {
-        continue;
-      }
-      String role = kept.role();
-      keptRole.put(event.id(), role);
-      Set<String> rooms = allowed(event.id(), kept);
-      byRole.putIfAbsent(role, rooms);
-      if (!byRole.get(role).equals(rooms)) {
-        throw unsupported("role " + role + " allows different rooms in different events");
-      }
-      for (String room : rooms) {
-        String other = roomTypes.put(room, role);
-        if (other != null && !other.equals(role)) {
-          throw unsupported("room " + room + " would need two types: " + other + " and " + role);
+        for (String room : rooms) {
+          String other = roomTypes.put(room, role);
+          if (other != null && !other.equals(role)) {
+            throw unsupported("room " + room + " would need two types: " + other + " and " + role);
+          }
         }
       }
     }
@@ -291,7 +244,6 @@ public final class XhsttImport {
     Map<String, Teacher> teachers = new LinkedHashMap<>();
     Map<String, StudentGroup> classes = new LinkedHashMap<>();
     List<Lesson> lessons = new ArrayList<>();
-    List<SimultaneousBlock> blocks = new ArrayList<>();
     for (XhsttInstance.Event event : instance.events().values()) {
       List<String> own = new ArrayList<>();
       List<String> attending = new ArrayList<>();
@@ -311,34 +263,19 @@ public final class XhsttImport {
           own.add(id);
         }
       }
-      List<Integer> lengths = Collections.nCopies(event.duration(), 1);
+      List<String> types = new ArrayList<>(openRoles.getOrDefault(event.id(), List.of()));
+      held.forEach(room -> types.add(roomTypes.get(room)));
       lessons.add(
           new Lesson(
               event.id(),
               SUBJECT,
               own,
               attending,
-              lengths,
-              Optional.ofNullable(keptRole.get(event.id()))));
-      List<String> block = new ArrayList<>(List.of(event.id()));
-      for (String room : held) {
-        String holder = event.id() + "~" + room;
-        teachers.put(holder, Teacher.of(holder));
-        classes.put(holder, StudentGroup.classGroup(holder, 1));
-        lessons.add(
-            new Lesson(
-                holder,
-                SUBJECT,
-                List.of(holder),
-                List.of(holder),
-                lengths,
-                Optional.of(roomTypes.get(room))));
-        block.add(holder);
-      }
-      if (block.size() > 1) {
-        blocks.add(new SimultaneousBlock(event.id(), block));
-      }
+              Collections.nCopies(event.duration(), 1),
+              types));
     }
+    List<Pin> pins = new ArrayList<>();
+    roomTypes.forEach((room, type) -> close(room, type, teachers, classes, lessons, pins));
     // XHSTT has no capacities: every Room takes any audience.
     List<Room> rooms =
         roomTypes.entrySet().stream()
@@ -351,10 +288,34 @@ public final class XhsttImport {
         rooms,
         List.of(new Subject(SUBJECT, SUBJECT)),
         lessons,
-        blocks,
         List.of(),
+        pins,
         new SoftWeights(0, spreadExpressed ? SPREAD_WEIGHT : 0, 0, 0),
         Optional.empty());
+  }
+
+  /** One pinned Lesson per unavailable time, so that it adds nothing to the spread. */
+  private void close(
+      String room,
+      String type,
+      Map<String, Teacher> teachers,
+      Map<String, StudentGroup> classes,
+      List<Lesson> lessons,
+      List<Pin> pins) {
+    Set<String> closed = requiredUnavailableTimes.getOrDefault(room, Set.of());
+    String holder = "closed~" + room;
+    for (String time : instance.times()) {
+      if (!closed.contains(time)) {
+        continue;
+      }
+      teachers.put(holder, Teacher.of(holder));
+      classes.put(holder, StudentGroup.classGroup(holder, 1));
+      String id = holder + "~" + time;
+      lessons.add(
+          new Lesson(id, SUBJECT, List.of(holder), List.of(holder), List.of(1), Optional.of(type)));
+      Slot slot = slots(Set.of(time)).iterator().next();
+      pins.add(new Pin(new SessionId(id, 0), slot, Optional.of(room)));
+    }
   }
 
   private Teacher teacher(String id) {
@@ -396,16 +357,11 @@ public final class XhsttImport {
           case XhsttConstraint.AssignTime c -> 0;
           case XhsttConstraint.AvoidClashes c ->
               c.resources().stream().filter(this::heldByTypeOnly).count();
-          case XhsttConstraint.AssignResource c ->
-              c.events().stream()
-                  .filter(e -> open(e, c.role()) && !c.role().equals(keptRole.get(e)))
-                  .count();
+          case XhsttConstraint.AssignResource c -> 0;
           case XhsttConstraint.PreferResources c ->
-              c.events().stream()
-                  .filter(e ->
-                      open(e, c.role())
-                          && !(c.header().required() && c.role().equals(keptRole.get(e))))
-                  .count();
+              c.header().required()
+                  ? 0
+                  : c.events().stream().filter(e -> open(e, c.role())).count();
           case XhsttConstraint.SplitEvents c ->
               c.events().stream()
                   .map(instance.events()::get)
@@ -464,11 +420,11 @@ public final class XhsttImport {
   }
 
   /**
-   * Teachers express hard and soft unavailability, Class groups soft only; a resource no event uses
-   * is never busy.
+   * Teachers express hard and soft unavailability, Class groups soft only and Rooms hard only, not
+   * for a role that need not take the preassigned Room; a resource no event uses is never busy.
    */
   private boolean dropsUnavailability(String resource, XhsttConstraint.Header header) {
-    return problem.room(resource).isPresent()
+    return (problem.room(resource).isPresent() && (!header.required() || heldByTypeOnly(resource)))
         || (header.required() && problem.studentSet(resource).isPresent());
   }
 

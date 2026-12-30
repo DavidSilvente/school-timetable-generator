@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 /**
@@ -31,13 +32,13 @@ import java.util.function.Predicate;
 final class SessionVariables {
 
   /**
-   * The variables of one Session: x per start, z per Room, and for every Slot the start literals
-   * that occupy it (their sum is y).
+   * The variables of one Session: x per start, z per Room for each role, and for every Slot the
+   * start literals that occupy it (their sum is y).
    */
   record Vars(
       Session session,
       Map<Slot, BoolVar> starts,
-      Map<String, BoolVar> rooms,
+      List<Map<String, BoolVar>> rooms,
       Map<Slot, List<BoolVar>> occupancy) {}
 
   private final Problem problem;
@@ -55,10 +56,10 @@ final class SessionVariables {
   }
 
   /**
-   * Adds x for every start where the Session fits (H10) and {@code start} accepts, and z, when the
-   * Lesson requires a Room type, for every Room that {@code room} accepts. H4 is the caller's.
+   * Adds x for every start where the Session fits (H10) and {@code start} accepts, and z, for every
+   * role of the Lesson, for every Room that {@code room} accepts for it. H4 is the caller's.
    */
-  Vars add(Session session, Predicate<Slot> start, Predicate<Room> room) {
+  Vars add(Session session, Predicate<Slot> start, BiPredicate<Integer, Room> room) {
     TimeGrid grid = problem.timeGrid();
     Map<Slot, BoolVar> starts = new LinkedHashMap<>();
     Map<Slot, List<BoolVar>> occupancy = new TreeMap<>();
@@ -75,13 +76,16 @@ final class SessionVariables {
         }
       }
     }
-    Map<String, BoolVar> rooms = new LinkedHashMap<>();
-    if (session.lesson().roomType().isPresent()) {
+    List<Map<String, BoolVar>> rooms = new ArrayList<>();
+    for (int role = 0; role < session.lesson().roomTypes().size(); role++) {
+      Map<String, BoolVar> eligible = new LinkedHashMap<>();
       for (Room candidate : problem.rooms()) {
-        if (room.test(candidate)) {
-          rooms.put(candidate.id(), model.newBoolVar("z " + session.id() + " " + candidate.id()));
+        if (room.test(role, candidate)) {
+          String name = "z " + session.id() + " " + role + " " + candidate.id();
+          eligible.put(candidate.id(), model.newBoolVar(name));
         }
       }
+      rooms.add(eligible);
     }
     Vars added = new Vars(session, starts, rooms, occupancy);
     vars.put(session.id(), added);
@@ -153,23 +157,26 @@ final class SessionVariables {
     return bySlot;
   }
 
-  /** Per Slot, one literal per Session that may hold the Room then (the v of H3). */
+  /** Per Slot, one literal per role of a Session that may hold the Room then (the v of H3). */
   Map<Slot, List<BoolVar>> roomOccupancyBySlot(Room room) {
     Map<Slot, List<BoolVar>> bySlot = new TreeMap<>();
     for (Vars v : vars.values()) {
-      BoolVar z = v.rooms().get(room.id());
-      if (z == null) {
-        continue;
+      for (Map<String, BoolVar> role : v.rooms()) {
+        BoolVar z = role.get(room.id());
+        if (z == null) {
+          continue;
+        }
+        v.occupancy()
+            .forEach((slot, literals) -> {
+              BoolVar held =
+                  model.newBoolVar("v " + v.session().id() + " " + room.id() + " " + slot);
+              // v >= y + z - 1
+              model.addLessOrEqual(
+                  LinearExpr.newBuilder().addSum(literals.toArray(BoolVar[]::new)).add(z),
+                  LinearExpr.affine(held, 1, 1));
+              bySlot.computeIfAbsent(slot, s -> new ArrayList<>()).add(held);
+            });
       }
-      v.occupancy()
-          .forEach((slot, literals) -> {
-            BoolVar held = model.newBoolVar("v " + v.session().id() + " " + room.id() + " " + slot);
-            // v >= y + z - 1
-            model.addLessOrEqual(
-                LinearExpr.newBuilder().addSum(literals.toArray(BoolVar[]::new)).add(z),
-                LinearExpr.affine(held, 1, 1));
-            bySlot.computeIfAbsent(slot, s -> new ArrayList<>()).add(held);
-          });
     }
     return bySlot;
   }

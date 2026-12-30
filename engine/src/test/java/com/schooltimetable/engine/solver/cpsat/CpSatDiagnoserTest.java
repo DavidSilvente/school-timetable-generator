@@ -333,4 +333,35 @@ class CpSatDiagnoserTest {
     }
     return conflict;
   }
+
+  // Several Room types per Lesson
+
+  @Test
+  void aRoomNeededForTwoRolesOfASessionIsTheRequirementTheLoadAndTheRoomClashes() {
+    Problem problem =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "gym"))
+            .build();
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrder(
+            group(ROOM_REQUIREMENT, "L"), group(LESSON_LOAD, "L"), group(ROOM_CLASHES, "G"));
+  }
+
+  @Test
+  void theRoomRequirementCoversTheSecondRole() {
+    Problem problem =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "court"))
+            .build();
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrder(group(ROOM_REQUIREMENT, "L"), group(LESSON_LOAD, "L"));
+  }
 }

@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.solver.greedy;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -349,5 +350,58 @@ class GreedySolverTest {
     assertThat(TimetableVerifier.verify(problem, result.timetable().orElseThrow()).violations())
         .isEmpty();
     assertThat(result.elapsed()).isLessThan(Duration.ofSeconds(10));
+  }
+
+  // Several Room types per Lesson
+
+  private static ProblemBuilder gymAndCourt() {
+    return problem()
+        .teacher("T")
+        .teacher("U")
+        .classGroup("G", 20)
+        .classGroup("H", 20)
+        .room("court", 30, "court")
+        .room("gym1", 30, "gym")
+        .room("gym2", 30, "gym");
+  }
+
+  @Test
+  void givesEveryRoleItsOwnRoom() {
+    Problem problem =
+        gymAndCourt()
+            .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "gym"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), List.of("gym", "court"))
+            .pin("L", 0, 0, 0)
+            .pin("M", 0, 0, 0)
+            .build();
+
+    SolveResult result = solve(problem);
+
+    // Both Gyms serve L, so M cannot start at the same time.
+    assertThat(result.status()).isEqualTo(SolveStatus.UNKNOWN);
+    assertThat(
+            solved(
+                gymAndCourt()
+                    .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "gym"))
+                    .lesson("M", List.of("U"), List.of("H"), List.of(1), List.of("gym", "court"))
+                    .build()))
+        .extracting(Assignment::roomIds)
+        .containsExactly(List.of("gym1", "gym2"), List.of("gym1", "court"));
+  }
+
+  @Test
+  void keepsTheReferenceRoomsAndThePinnedRoomOfARole() {
+    Problem problem =
+        gymAndCourt()
+            .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "gym"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), List.of("gym", "court"))
+            .pinRooms("M", 0, 1, 0, "gym2")
+            .weights(0, 0, 0, 5)
+            .reference(atRooms("L", 0, 0, 0, "gym2", "gym1"))
+            .build();
+
+    assertThat(solved(problem))
+        .containsExactly(
+            atRooms("L", 0, 0, 0, "gym2", "gym1"), atRooms("M", 0, 1, 0, "gym2", "court"));
   }
 }
