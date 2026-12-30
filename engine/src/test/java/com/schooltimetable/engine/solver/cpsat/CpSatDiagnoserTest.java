@@ -29,9 +29,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.LongFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class CpSatDiagnoserTest {
 
@@ -111,6 +118,24 @@ class CpSatDiagnoserTest {
 
     assertThat(diagnosis.status()).isEqualTo(Diagnosis.Status.FEASIBLE);
     assertThat(diagnosis.conflict()).isEmpty();
+  }
+
+  static Stream<Arguments> variantsOnOtherSeeds() {
+    Stream<Named<LongFunction<Infeasible>>> variants =
+        Stream.of(
+            Named.of("pin clash", InfeasibleInstances::pinClash),
+            Named.of("block without common start", InfeasibleInstances::blockWithoutCommonStart),
+            Named.of(
+                "teacher without double start", InfeasibleInstances::teacherWithoutDoubleStart),
+            Named.of("room demand", InfeasibleInstances::roomDemandAboveRoomSlots));
+    return variants.flatMap(
+        variant -> LongStream.rangeClosed(2, 4).mapToObj(seed -> Arguments.of(variant, seed)));
+  }
+
+  @ParameterizedTest(name = "{0}, seed {1}")
+  @MethodSource("variantsOnOtherSeeds")
+  void theConflictIsMinimalOnOtherSeedsToo(LongFunction<Infeasible> variant, long seed) {
+    minimalConflict(variant.apply(seed).instance().problem());
   }
 
   // Handcrafted causes
