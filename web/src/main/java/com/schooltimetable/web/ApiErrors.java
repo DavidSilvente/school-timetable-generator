@@ -1,5 +1,6 @@
 package com.schooltimetable.web;
 
+import com.schooltimetable.engine.model.InvalidProblemException;
 import com.schooltimetable.engine.validation.Finding;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,22 @@ final class ApiErrors {
 
   static ErrorResponseException invalidDocument(String detail, Throwable cause) {
     return error(HttpStatus.BAD_REQUEST, "Documento no válido", detail, cause);
+  }
+
+  /**
+   * A document the engine model cannot be built from. A rejection by the engine also carries its
+   * code and parameters.
+   *
+   * @param where the file and line of the error, or empty
+   */
+  static ErrorResponseException invalidProblem(String where, IllegalArgumentException cause) {
+    if (!(cause instanceof InvalidProblemException rejected)) {
+      return invalidDocument(where + cause.getMessage(), cause);
+    }
+    ErrorResponseException error = invalidDocument(where + InvalidProblemText.of(rejected), cause);
+    error.getBody().setProperty("code", rejected.code());
+    error.getBody().setProperty("params", rejected.params());
+    return error;
   }
 
   static ErrorResponseException badRequest(String detail) {

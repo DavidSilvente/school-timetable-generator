@@ -78,6 +78,22 @@ it.each([
   expect(posts(fetch)).toHaveLength(0);
 });
 
+it('shows in Spanish why a JSON document is rejected', async () => {
+  const detail = 'Carga L1: la materia «X» no existe.';
+  fakeFetch({
+    'GET /api/problems': { body: [] },
+    'POST /api/problems': {
+      status: 400,
+      body: { title: 'Documento no válido', detail, code: 'LESSON_UNKNOWN_SUBJECT', params: { id: 'L1' } },
+    },
+  });
+  render(<ProblemsPage />);
+
+  await userEvent.upload(await fileInput(), new File(['{}'], 'ies.json'));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(detail);
+});
+
 it.each([
   [400, 'lessons.csv, línea 7: la materia «MAT2» no existe.'],
   [413, 'La petición supera el tamaño máximo de 5 MB.'],

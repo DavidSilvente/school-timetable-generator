@@ -1,5 +1,6 @@
 package com.schooltimetable.web;
 
+import com.schooltimetable.engine.model.InvalidProblemException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
@@ -81,7 +82,7 @@ final class CsvImport {
 
   private final Map<Table, MultipartFile> files = new EnumMap<>(Table.class);
 
-  /** The row that defines each entity, keyed as the engine names it, such as "Lesson L1". */
+  /** The row that defines each entity, keyed by the engine's kind and id, such as "Lesson L1". */
   private final Map<String, Location> defined = new HashMap<>();
 
   private final List<String> days = new ArrayList<>();
@@ -463,17 +464,17 @@ final class CsvImport {
     try {
       document.toProblem();
     } catch (IllegalArgumentException e) {
-      String message = e.getMessage();
-      String detail =
-          defined.entrySet().stream()
-                  .filter(entry -> message.startsWith(entry.getKey() + ": "))
-                  .findFirst()
-                  .map(entry ->
-                      entry.getValue().file() + ", línea " + entry.getValue().line() + ": ")
-                  .orElse("")
-              + message;
-      throw ApiErrors.invalidDocument(detail, e);
+      throw ApiErrors.invalidProblem(where(e), e);
     }
+  }
+
+  private String where(IllegalArgumentException error) {
+    if (!(error instanceof InvalidProblemException rejected)) {
+      return "";
+    }
+    Location location =
+        defined.get(rejected.params().get("kind") + " " + rejected.params().get("id"));
+    return location == null ? "" : location.file() + ", línea " + location.line() + ": ";
   }
 
   private static RuntimeException error(String file, String message) {

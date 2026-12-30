@@ -7,9 +7,18 @@ public record SoftWeights(int gaps, int spread, int undesiredSlots, int changes)
 
   public SoftWeights {
     if (gaps < 0 || spread < 0 || undesiredSlots < 0 || changes < 0) {
-      throw new IllegalArgumentException(
+      throw new InvalidProblemException(
+          InvalidProblemException.Code.SOFT_WEIGHTS_NEGATIVE,
           "Soft weights must be non-negative: gaps=%d spread=%d undesiredSlots=%d changes=%d"
-              .formatted(gaps, spread, undesiredSlots, changes));
+              .formatted(gaps, spread, undesiredSlots, changes),
+          "gaps",
+          gaps,
+          "spread",
+          spread,
+          "undesiredSlots",
+          undesiredSlots,
+          "changes",
+          changes);
     }
   }
 }

@@ -131,7 +131,7 @@ class ProblemController {
     try {
       document.toProblem();
     } catch (IllegalArgumentException e) {
-      throw ApiErrors.invalidDocument(e.getMessage(), e);
+      throw ApiErrors.invalidProblem("", e);
     }
   }
 }
