@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+import java.util.HexFormat
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 
@@ -17,7 +20,43 @@ val nativeAccess = "--enable-native-access=ALL-UNNAMED"
 
 tasks.test {
   jvmArgs(nativeAccess)
-  useJUnitPlatform { excludeTags("benchmark") }
+  useJUnitPlatform { excludeTags("benchmark", "xhstt") }
+}
+
+// Third-party data whose site does not allow redistribution: downloaded and pinned, never committed.
+val downloadXhstt =
+    tasks.register("downloadXhstt") {
+      group = "verification"
+      description = "Downloads the XHSTT SpainSchool instance into build/."
+      val source = "https://www.utwente.nl/en/eemcs/dmmp/hstt/datasets/Spain/SpainSchool/SpainSchool.xml"
+      val sha256 = "37ab562b86d1bc7dcb73f2cfcd7dc50a9d40e3a6440211ab0a5584ec20ec3c42"
+      val target = layout.buildDirectory.file("xhstt/SpainSchool.xml")
+      inputs.property("source", source)
+      inputs.property("sha256", sha256)
+      outputs.file(target)
+      doLast {
+        val bytes = URI(source).toURL().openStream().use { it.readBytes() }
+        val actual =
+            HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        if (actual != sha256) {
+          throw GradleException("$source has SHA-256 $actual, expected $sha256")
+        }
+        target.get().asFile.writeBytes(bytes)
+      }
+    }
+
+tasks.register<Test>("xhsttTest") {
+  group = "verification"
+  description = "Checks the XHSTT reader and evaluator against SpainSchool; needs the network once."
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  inputs.files(downloadXhstt)
+  systemProperty(
+      "xhstt.spainSchool",
+      layout.buildDirectory.file("xhstt/SpainSchool.xml").get().asFile.absolutePath)
+  useJUnitPlatform { includeTags("xhstt") }
+  testLogging.showStandardStreams = true
 }
 
 tasks.register<Test>("benchmark") {
