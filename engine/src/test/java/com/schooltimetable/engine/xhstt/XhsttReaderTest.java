@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class XhsttReaderTest {
 
@@ -104,7 +106,116 @@ class XhsttReaderTest {
                 1,
                 "<AppliesTo><EventGroups>" + refs + "</EventGroups></AppliesTo>"),
             ""),
-        "points of application");
+        "evaluation work");
+  }
+
+  @Test
+  void rejectsSpreadEventsThatWouldMakeTheEvaluatorDoTooMuchWork() {
+    String refs = "<EventGroup Reference=\"C\"/>".repeat(6_000);
+    String limits =
+        "<TimeGroup Reference=\"Mon\"><Minimum>0</Minimum><Maximum>1</Maximum></TimeGroup>"
+            + "<TimeGroup Reference=\"Tue\"><Minimum>0</Minimum><Maximum>1</Maximum></TimeGroup>";
+    assertRejected(
+        archive(
+            constraint(
+                "SpreadEventsConstraint",
+                false,
+                1,
+                "<AppliesTo><EventGroups>"
+                    + refs
+                    + "</EventGroups></AppliesTo><TimeGroups>"
+                    + limits
+                    + "</TimeGroups>"),
+            ""),
+        "evaluation work");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "AssignTimeConstraint",
+        "AssignResourceConstraint",
+        "PreferResourcesConstraint",
+        "SplitEventsConstraint",
+        "AvoidClashesConstraint",
+        "AvoidUnavailableTimesConstraint",
+        "ClusterBusyTimesConstraint",
+        "LimitBusyTimesConstraint"
+      })
+  void rejectsConstraintsThatWouldMakeTheEvaluatorDoTooMuchWork(String type) {
+    // 20 000 references stay under the limit unless what each one makes the evaluator do counts.
+    String events =
+        "<AppliesTo><EventGroups>"
+            + "<EventGroup Reference=\"All\"/>".repeat(20_000)
+            + "</EventGroups></AppliesTo>";
+    String resources =
+        "<AppliesTo><Resources>"
+            + "<Resource Reference=\"T1\"/>".repeat(20_000)
+            + "</Resources></AppliesTo>";
+    String busy =
+        "<TimeGroups><TimeGroup Reference=\"Mon\"/><TimeGroup Reference=\"Tue\"/></TimeGroups>"
+            + "<Minimum>0</Minimum><Maximum>1</Maximum>";
+    String body =
+        switch (type) {
+          case "AssignTimeConstraint" -> events;
+          case "AssignResourceConstraint" -> events + "<Role>Room</Role>";
+          case "PreferResourcesConstraint" -> events + "<Resources/><Role>Room</Role>";
+          case "SplitEventsConstraint" ->
+              events
+                  + "<MinimumDuration>1</MinimumDuration><MaximumDuration>1</MaximumDuration>"
+                  + "<MinimumAmount>1</MinimumAmount><MaximumAmount>1</MaximumAmount>";
+          case "AvoidClashesConstraint" -> resources;
+          case "AvoidUnavailableTimesConstraint" -> resources + "<Times/>";
+          default -> resources + busy;
+        };
+
+    assertRejected(archive(constraint(type, false, 1, body), ""), "evaluation work");
+  }
+
+  @Test
+  void doesNotProcessXInclude(@TempDir Path dir) throws IOException {
+    Path secret = Files.writeString(dir.resolve("secret.txt"), "top-secret");
+    String xml =
+        VALID.replace(
+            "<Constraints>",
+            "<Constraints><xi:include xmlns:xi=\"http://www.w3.org/2001/XInclude\" href=\"%s\" parse=\"text\"/>"
+                .formatted(secret.toUri()));
+
+    assertThatThrownBy(() -> XhsttXml.read(xml))
+        .isInstanceOf(XhsttFormatException.class)
+        .hasMessageContaining("<xi:include>")
+        .hasMessageNotContaining("top-secret");
+  }
+
+  @Test
+  void rejectsEntityExpansionBombs() {
+    StringBuilder dtd = new StringBuilder("<!DOCTYPE a [<!ENTITY e0 \"lol\">");
+    for (int i = 1; i <= 9; i++) {
+      dtd.append("<!ENTITY e%d \"%s\">".formatted(i, ("&e" + (i - 1) + ";").repeat(10)));
+    }
+    assertRejected(dtd + "]><a>&e9;</a>", "DOCTYPE");
+  }
+
+  @Test
+  void rejectsAnExternalDtd(@TempDir Path dir) {
+    assertRejected(
+        "<!DOCTYPE a SYSTEM \"%s\"><a/>".formatted(dir.resolve("a.dtd").toUri()), "DOCTYPE");
+  }
+
+  @Test
+  void rejectsAnElementWithTooManyAttributes() {
+    StringBuilder xml = new StringBuilder("<HighSchoolTimetableArchive");
+    for (int i = 0; i < 20_000; i++) {
+      xml.append(" a").append(i).append("=\"\"");
+    }
+    assertRejected(xml.append("/>").toString(), "XML");
+  }
+
+  @Test
+  void rejectsTooManyElements() {
+    assertRejected(
+        VALID.replace("</TimeGroups>\n", "</TimeGroups>\n" + "<Time/>".repeat(1_001)),
+        "More than 1000 <Time>");
   }
 
   @Test

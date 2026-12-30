@@ -31,9 +31,10 @@ public final class XhsttReader {
   private static final int MAX_TIMES = 1_000;
   private static final int MAX_DURATION = 1_000;
   private static final int MAX_ENTITIES = 10_000;
+  private static final int MAX_WORK = 100_000;
   private static final int MAX_POINTS = 100_000;
 
-  private int points;
+  private long work;
 
   private XhsttReader() {}
 
@@ -252,8 +253,17 @@ public final class XhsttReader {
 
     List<XhsttConstraint> constraints = new ArrayList<>();
     Set<String> constraintIds = new LinkedHashSet<>();
-    Scope scope = new Scope(times, timeGroups, resources, resourceGroups, eventGroups);
-    points = 0;
+    // Evaluating an event walks its resources and its solution events, at most one per duration.
+    Map<String, Long> eventWork = new LinkedHashMap<>();
+    eventGroups.forEach((group, members) ->
+        eventWork.put(
+            group,
+            members.stream()
+                .map(events::get)
+                .mapToLong(event -> 1L + event.duration() + event.resources().size())
+                .sum()));
+    Scope scope = new Scope(times, timeGroups, resources, resourceGroups, eventGroups, eventWork);
+    work = 0;
     for (Element element :
         limited(elements(child(instance, "Constraints")), "Constraints", MAX_ENTITIES)) {
       XhsttConstraint constraint = constraint(element, scope);
@@ -340,25 +350,26 @@ public final class XhsttReader {
         onlyInConstraint(element, "TimeGroups");
         Element appliesTo = child(element, "AppliesTo");
         only(appliesTo, "EventGroups");
-        List<String> groups = new ArrayList<>();
-        for (Element group : list(child(appliesTo, "EventGroups"), "EventGroup", MAX_POINTS)) {
-          resolve(scope.eventGroups(), group);
-          countPoints(element, 1);
-          groups.add(attribute(group, "Reference"));
-        }
         List<XhsttConstraint.SpreadLimit> limits = new ArrayList<>();
+        long limitWork = 0;
         for (Element group : list(child(element, "TimeGroups"), "TimeGroup", MAX_TIMES)) {
           only(group, "Minimum", "Maximum");
-          resolve(scope.timeGroups(), group);
+          limitWork += 1 + resolve(scope.timeGroups(), group).size();
           limits.add(
               new XhsttConstraint.SpreadLimit(
                   attribute(group, "Reference"), count(group, "Minimum"), count(group, "Maximum")));
+        }
+        List<String> groups = new ArrayList<>();
+        for (Element group : list(child(appliesTo, "EventGroups"), "EventGroup", MAX_POINTS)) {
+          countWork(element, scope.times().size() + resolve(scope.eventWork(), group) + limitWork);
+          groups.add(attribute(group, "Reference"));
         }
         yield new XhsttConstraint.SpreadEvents(header(element), groups, limits);
       }
       case "AvoidClashesConstraint" -> {
         onlyInConstraint(element);
-        yield new XhsttConstraint.AvoidClashes(header(element), resources(element, scope));
+        yield new XhsttConstraint.AvoidClashes(
+            header(element), resources(element, scope, 1 + scope.times().size()));
       }
       case "AvoidUnavailableTimesConstraint" -> {
         onlyInConstraint(element, "Times");
@@ -373,23 +384,25 @@ public final class XhsttReader {
           }
         }
         yield new XhsttConstraint.AvoidUnavailableTimes(
-            header(element), resources(element, scope), unavailable);
+            header(element), resources(element, scope, 1 + scope.times().size()), unavailable);
       }
       case "ClusterBusyTimesConstraint" -> {
         onlyInConstraint(element, "TimeGroups", "Minimum", "Maximum");
+        List<String> groups = timeGroups(element, scope);
         yield new XhsttConstraint.ClusterBusyTimes(
             header(element),
-            resources(element, scope),
-            timeGroups(element, scope),
+            resources(element, scope, groupsWork(groups, scope)),
+            groups,
             count(element, "Minimum"),
             count(element, "Maximum"));
       }
       case "LimitBusyTimesConstraint" -> {
         onlyInConstraint(element, "TimeGroups", "Minimum", "Maximum");
+        List<String> groups = timeGroups(element, scope);
         yield new XhsttConstraint.LimitBusyTimes(
             header(element),
-            resources(element, scope),
-            timeGroups(element, scope),
+            resources(element, scope, groupsWork(groups, scope)),
+            groups,
             count(element, "Minimum"),
             count(element, "Maximum"));
       }
@@ -420,27 +433,31 @@ public final class XhsttReader {
     List<String> events = new ArrayList<>();
     for (Element group : list(child(appliesTo, "EventGroups"), "EventGroup", MAX_POINTS)) {
       List<String> members = resolve(scope.eventGroups(), group);
-      countPoints(constraint, members.size());
+      countWork(constraint, resolve(scope.eventWork(), group));
       events.addAll(members);
     }
     return List.copyOf(events);
   }
 
-  private List<String> resources(Element constraint, Scope scope) {
+  private static long groupsWork(List<String> timeGroups, Scope scope) {
+    return 1 + timeGroups.stream().mapToLong(g -> 1 + scope.timeGroups().get(g).size()).sum();
+  }
+
+  private List<String> resources(Element constraint, Scope scope, long workEach) {
     Element appliesTo = child(constraint, "AppliesTo");
     only(appliesTo, "ResourceGroups", "Resources");
     List<String> resources = new ArrayList<>();
     for (Element wrapper : children(appliesTo, "ResourceGroups")) {
       for (Element group : list(wrapper, "ResourceGroup", MAX_POINTS)) {
         List<String> members = resolve(scope.resourceGroups(), group).members();
-        countPoints(constraint, members.size());
+        countWork(constraint, members.size() * workEach);
         resources.addAll(members);
       }
     }
     for (Element wrapper : children(appliesTo, "Resources")) {
       for (Element resource : list(wrapper, "Resource", MAX_POINTS)) {
         resolve(scope.resources(), resource);
-        countPoints(constraint, 1);
+        countWork(constraint, workEach);
         resources.add(attribute(resource, "Reference"));
       }
     }
@@ -456,11 +473,12 @@ public final class XhsttReader {
     return List.copyOf(groups);
   }
 
-  private void countPoints(Element constraint, int added) {
-    points += added;
-    if (points > MAX_POINTS) {
+  /** Bounds what the evaluator iterates, summed over every constraint of an instance. */
+  private void countWork(Element constraint, long added) {
+    work += added;
+    if (work > MAX_WORK) {
       throw new XhsttFormatException(
-          describe(constraint) + ": more than " + MAX_POINTS + " points of application");
+          describe(constraint) + ": needs more than " + MAX_WORK + " steps of evaluation work");
     }
   }
 
@@ -471,7 +489,8 @@ public final class XhsttReader {
       Map<String, List<String>> timeGroups,
       Map<String, XhsttInstance.Resource> resources,
       Map<String, ResourceGroup> resourceGroups,
-      Map<String, List<String>> eventGroups) {}
+      Map<String, List<String>> eventGroups,
+      Map<String, Long> eventWork) {}
 
   private static void onlyInConstraint(Element constraint, String... specific) {
     List<String> allowed =

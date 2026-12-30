@@ -1,3 +1,4 @@
+import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -35,7 +36,15 @@ val downloadXhstt =
       inputs.property("sha256", sha256)
       outputs.file(target)
       doLast {
-        val bytes = URI(source).toURL().openStream().use { it.readBytes() }
+        val bytes =
+            try {
+              val connection = URI(source).toURL().openConnection()
+              connection.connectTimeout = 30_000
+              connection.readTimeout = 60_000
+              connection.getInputStream().use { it.readBytes() }
+            } catch (e: IOException) {
+              throw GradleException("Could not download $source: ${e.message}", e)
+            }
         val actual =
             HexFormat.of()
                 .formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))

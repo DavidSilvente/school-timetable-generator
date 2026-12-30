@@ -61,6 +61,37 @@ class XhsttEvaluatorTest {
   }
 
   @Test
+  void aPreassignedResourceWithARoleCostsNothingToAssignOrPrefer() {
+    String assign =
+        constraint("AssignResourceConstraint", true, 1, ALL_EVENTS + "<Role>Teacher</Role>");
+    String prefer =
+        constraint(
+            "PreferResourcesConstraint",
+            true,
+            1,
+            ALL_EVENTS + "<Resources><Resource Reference=\"T2\"/></Resources><Role>Teacher</Role>");
+    String preassigned = "<Resource Reference=\"T1\"><Role>Teacher</Role></Resource>";
+    String open = "<Resource><Role>Teacher</Role><ResourceType Reference=\"Teacher\"/></Resource>";
+    String onT1 =
+        "<Event Reference=\"B\"><Time Reference=\"Mon1\"/><Resources>"
+            + "<Resource Reference=\"T1\"><Role>Teacher</Role></Resource></Resources></Event>";
+
+    assertThat(deviationOfB(assign, preassigned, "")).isZero();
+    assertThat(deviationOfB(prefer, preassigned, "")).isZero();
+    assertThat(deviationOfB(assign, open, "")).isEqualTo(1);
+    assertThat(deviationOfB(prefer, open, onT1)).isEqualTo(1);
+  }
+
+  private static long deviationOfB(String constraint, String teacher, String solution) {
+    String xml =
+        archive(constraint, solution)
+            .replace(
+                "<Resources><Resource Reference=\"T1\"/></Resources>",
+                "<Resources>" + teacher + "</Resources>");
+    return evaluateFirst(XhsttXml.read(xml)).constraints().getFirst().deviation();
+  }
+
+  @Test
   void splitEventsCostsBadDurationsAndBadAmounts() {
     String body =
         ALL_EVENTS
