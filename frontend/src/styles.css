@@ -64,6 +64,7 @@ input[type='number'] {
 }
 
 .cell {
+  position: relative;
   border: 1px solid #d5d9dd;
 }
 
@@ -72,8 +73,22 @@ input[type='number'] {
   background: rgb(46 125 50 / 25%);
 }
 
+/* The hatch and the tick tell the two apart without color (WCAG 1.4.1). */
 .cell.invalid {
-  background: rgb(179 38 30 / 22%);
+  background: repeating-linear-gradient(45deg, rgb(179 38 30 / 55%) 0 2px, transparent 2px 7px) rgb(179 38 30 / 22%);
+}
+
+/* Above the cards, in the corner their text leaves free. The empty alternative text keeps it unannounced. */
+.cell.valid::after {
+  content: '✓' / '';
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  z-index: 2;
+  color: #14501a;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .cell.cursor {
