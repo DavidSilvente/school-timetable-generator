@@ -72,7 +72,8 @@ public final class XhsttEvaluator {
 
   /**
    * Bounds what loading allocates and iterates, before any of it happens: each part copies the
-   * resources of its event, walks them once per time and searches them for every assigned role.
+   * resources of its event, walks them once per time and searches them for every assigned role. An
+   * event absent from the solution only copies them.
    */
   private void countLoadingWork(XhsttSolution solution) {
     long work = 0;
@@ -88,7 +89,7 @@ public final class XhsttEvaluator {
     }
     for (XhsttInstance.Event event : instance.events().values()) {
       if (!present.contains(event.id())) {
-        work = countWork(work, event, event.duration());
+        work = countWork(work, event, 1);
       }
     }
   }
@@ -98,7 +99,8 @@ public final class XhsttEvaluator {
     if (total > XhsttReader.MAX_WORK) {
       throw new XhsttFormatException(
           "Loading the solution needs more than %d steps of work".formatted(XhsttReader.MAX_WORK)
-              + " (resources x (duration + assigned roles) over its solution events)");
+              + " (resources x (duration + assigned roles) over its solution events,"
+              + " plus the resources of each absent event)");
     }
     return total;
   }

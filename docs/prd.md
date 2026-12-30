@@ -213,6 +213,14 @@ web app, JSON or CSV:
   esta ola (Recomendado)". Follow-up: Class group Undesired slots in the web
   app and the CSV import, with Spanish messages for rejected ones. The other
   soft constraints of D3 keep their plan.
+- D2 follow-up (2026-12-30, phase 2, wave 2, front A). A Lesson takes a list
+  of required Room types, one Room per role: "Lista de Room types por Lesson
+  (Recomendado)" — "σ_s pasa a ser una lista; z_{s,i,r} por rol; H3/H6/H7 por
+  rol; el Pin y la Reference pasan a llevar una Room por rol. El JSON acepta el
+  campo viejo de un solo tipo." Engine only: "Sigue de seguimiento
+  (Recomendado)". Follow-up: several Room types per Lesson in the web app, the
+  `roomTypes` field of the Problem JSON and the CSV import; until then they
+  keep the single `roomType`.
 - D3 follow-up (2026-12-30, phase 2, wave 2). Teachers carry any number of
   limits, a maximum of busy days or of busy periods per day, which supersedes
   "out of v1" for the engine: "C · Límites por Teacher (Recomendado)" —

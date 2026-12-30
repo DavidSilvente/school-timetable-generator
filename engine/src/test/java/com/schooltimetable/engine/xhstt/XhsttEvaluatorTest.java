@@ -281,12 +281,21 @@ class XhsttEvaluatorTest {
   @Test
   void loadsASolutionUpToTheWorkBoundAndRejectsOneStepMore() {
     // A: (1 + 2 resources) * duration 2 = 6. B: (1 + 49 996) * duration 2 = 99 994.
-    String onTime = part("B", 1, "Mon1", null) + part("B", 1, "Mon2", null);
+    String onTime =
+        part("A", 2, "Mon1", null) + part("B", 1, "Mon1", null) + part("B", 1, "Mon2", null);
 
     assertThat(evaluateFirst(preassignedToB(49_996, 2, onTime)).infeasibility()).isZero();
     assertTooMuchLoadingWork(preassignedToB(49_997, 2, onTime));
-    // An event absent from the solution is loaded all the same.
-    assertTooMuchLoadingWork(preassignedToB(49_997, 2, ""));
+  }
+
+  @Test
+  void chargesAnAbsentEventItsResourcesOnceWhateverItsDuration() {
+    // A, absent: 1 + 2 resources = 3. B, absent: 1 + 99 996 = 99 997.
+    XhsttCost cost = evaluateFirst(preassignedToB(99_996, 1_000, ""));
+
+    assertThat(cost.infeasibility()).isZero();
+    assertThat(cost.objective()).isZero();
+    assertTooMuchLoadingWork(preassignedToB(99_997, 1_000, ""));
   }
 
   @Test
@@ -331,7 +340,8 @@ class XhsttEvaluatorTest {
         .isInstanceOf(XhsttFormatException.class)
         .hasMessage(
             "Loading the solution needs more than 100000 steps of work"
-                + " (resources x (duration + assigned roles) over its solution events)");
+                + " (resources x (duration + assigned roles) over its solution events,"
+                + " plus the resources of each absent event)");
   }
 
   private static void assertRejected(String solution, String named) {

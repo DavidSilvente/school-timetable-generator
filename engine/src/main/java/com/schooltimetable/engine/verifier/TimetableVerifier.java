@@ -25,6 +25,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
+import java.util.stream.IntStream;
 
 /** Evaluates a Timetable against H1–H12 and S1–S6 by counting, independent of any solver. */
 public final class TimetableVerifier {
@@ -103,23 +104,23 @@ public final class TimetableVerifier {
 
   private void checkRoom(Session session, Assignment assignment) {
     Lesson lesson = session.lesson();
-    Optional<String> roomId = assignment.roomId();
-    Optional<Room> room = roomId.flatMap(problem::room);
-    List<String> resources = roomId.stream().toList();
+    List<String> types = lesson.roomTypes();
+    List<String> roomIds = assignment.roomIds();
     Optional<Slot> start = Optional.of(assignment.start());
+    for (int role = 0; role < Math.max(types.size(), roomIds.size()); role++) {
+      Optional<String> roomId =
+          role < roomIds.size() ? Optional.of(roomIds.get(role)) : Optional.empty();
+      Optional<Room> room = roomId.flatMap(problem::room);
+      List<String> resources = roomId.stream().toList();
 
-    // H7: a required Room that is absent, unknown or of another type, or a Room on a Lesson that
-    // requires none.
-    boolean requiredRoomMissing =
-        lesson.roomType().isPresent() && !room.map(Room::type).equals(lesson.roomType());
-    boolean unrequestedRoom = lesson.roomType().isEmpty() && roomId.isPresent();
-    if (requiredRoomMissing || unrequestedRoom) {
-      add(HardConstraint.ROOM_TYPE, session.id(), resources, start);
-    }
-    if (lesson.roomType().isPresent()
-        && room.isPresent()
-        && room.get().capacity() < students(lesson)) {
-      add(HardConstraint.ROOM_CAPACITY, session.id(), resources, start);
+      // H7: a required Room that is absent, unknown or of another type, or a Room beyond the
+      // roles of the Lesson.
+      if (role >= types.size() || !room.map(Room::type).equals(Optional.of(types.get(role)))) {
+        add(HardConstraint.ROOM_TYPE, session.id(), resources, start);
+      }
+      if (role < types.size() && room.isPresent() && room.get().capacity() < students(lesson)) {
+        add(HardConstraint.ROOM_CAPACITY, session.id(), resources, start);
+      }
     }
   }
 
@@ -130,22 +131,32 @@ public final class TimetableVerifier {
   }
 
   /**
-   * H8. The violation reports what the Pin requires (its start and its Room, if any); the assigned
+   * H8. The violation reports what the Pin requires (its start and its Rooms, if any); the assigned
    * values are in the Timetable.
    */
   private void checkPin(Session session, Assignment assignment) {
     problem
         .pinOf(session.id())
         .ifPresent(pin -> {
-          boolean otherRoom = pin.roomId().isPresent() && !pin.roomId().equals(assignment.roomId());
+          boolean otherRoom =
+              IntStream.range(0, pin.roomIds().size())
+                  .anyMatch(role ->
+                      pin.roomIds().get(role).isPresent()
+                          && !pin.roomIds().get(role).equals(roomAt(assignment, role)));
           if (otherRoom || !pin.start().equals(assignment.start())) {
             add(
                 HardConstraint.PIN,
                 session.id(),
-                pin.roomId().stream().toList(),
+                pin.roomIds().stream().flatMap(Optional::stream).toList(),
                 Optional.of(pin.start()));
           }
         });
+  }
+
+  private static Optional<String> roomAt(Assignment assignment, int role) {
+    return role < assignment.roomIds().size()
+        ? Optional.of(assignment.roomIds().get(role))
+        : Optional.empty();
   }
 
   /** Checks one occupied Slot: H1 Teacher clash, H5 Teacher availability, H3 and H2 clashes. */
@@ -156,21 +167,27 @@ public final class TimetableVerifier {
       for (String teacherId : session.lesson().teacherIds()) {
         byTeacher.computeIfAbsent(teacherId, id -> new ArrayList<>()).add(session);
       }
-      // A Room on a Lesson without Room type is an H7 violation and occupies nothing.
-      if (session.lesson().roomType().isPresent()) {
-        assigned
-            .get(session.id())
-            .roomId()
-            .filter(id -> problem.room(id).isPresent())
-            .ifPresent(id -> byRoom.computeIfAbsent(id, r -> new ArrayList<>()).add(session));
-      }
+      // A Room beyond the roles of the Lesson is an H7 violation and occupies nothing. A Room
+      // holding two roles of the Session is listed twice, which is an H3 clash.
+      assigned.get(session.id()).roomIds().stream()
+          .limit(session.lesson().roomTypes().size())
+          .filter(id -> problem.room(id).isPresent())
+          .forEach(id -> byRoom.computeIfAbsent(id, r -> new ArrayList<>()).add(session));
     }
     byTeacher.forEach((teacherId, taught) -> {
       addClash(HardConstraint.TEACHER_CLASH, slot, List.of(teacherId), taught);
       checkAvailability(problem.teacher(teacherId).orElseThrow(), slot, taught);
     });
-    byRoom.forEach(
-        (roomId, held) -> addClash(HardConstraint.ROOM_CLASH, slot, List.of(roomId), held));
+    byRoom.forEach((roomId, held) -> {
+      if (held.size() > 1) {
+        violations.add(
+            new HardViolation(
+                HardConstraint.ROOM_CLASH,
+                ids(held).stream().distinct().toList(),
+                List.of(roomId),
+                Optional.of(slot)));
+      }
+    });
     checkStudentClashes(slot, sessions);
   }
 
@@ -405,13 +422,13 @@ public final class TimetableVerifier {
     }
   }
 
-  /** The Room counts only when the Lesson requires one and the Reference has one. */
+  /** A role's Room counts only when the Lesson has the role and the Reference has its Room. */
   private boolean changed(Session session, Assignment before) {
     Assignment now = assigned.get(session.id());
+    int referenced = Math.min(session.lesson().roomTypes().size(), before.roomIds().size());
     boolean otherRoom =
-        session.lesson().roomType().isPresent()
-            && before.roomId().isPresent()
-            && !before.roomId().equals(now.roomId());
+        IntStream.range(0, referenced)
+            .anyMatch(role -> !roomAt(before, role).equals(roomAt(now, role)));
     return otherRoom || !before.start().equals(now.start());
   }
 

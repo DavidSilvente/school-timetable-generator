@@ -71,10 +71,10 @@ final class DiagnosisModel {
     return literals.computeIfAbsent(group, g -> model.newBoolVar(g.toString()));
   }
 
-  /** H4, and H6–H7 for a Lesson that requires a Room type. */
+  /** H4, and H6–H7 for every role of the Lesson. */
   private void addSession(Session session) {
     Lesson lesson = session.lesson();
-    Vars v = variables.add(session, start -> true, room -> true);
+    Vars v = variables.add(session, start -> true, (role, room) -> true);
     BoolVar[] starts = v.starts().values().toArray(BoolVar[]::new);
     BoolVar isPlaced = model.newBoolVar("placed " + session.id());
     model.addEquality(LinearExpr.sum(starts), isPlaced);
@@ -83,10 +83,14 @@ final class DiagnosisModel {
     if (included.test(load)) {
       model.addImplication(literal(load), isPlaced);
     }
-    if (lesson.roomType().isEmpty()) {
-      return;
+    for (int role = 0; role < v.rooms().size(); role++) {
+      addRole(lesson, load, v.rooms().get(role), lesson.roomTypes().get(role));
     }
-    BoolVar[] rooms = v.rooms().values().toArray(BoolVar[]::new);
+  }
+
+  private void addRole(
+      Lesson lesson, ConflictGroup load, Map<String, BoolVar> byRoom, String type) {
+    BoolVar[] rooms = byRoom.values().toArray(BoolVar[]::new);
     model.addAtMostOne(rooms);
     ConflictGroup requirement = ConflictGroup.of(Kind.ROOM_REQUIREMENT, lesson.id());
     if (!included.test(requirement)) {
@@ -99,8 +103,8 @@ final class DiagnosisModel {
     long students =
         lesson.studentSetIds().stream().mapToLong(id -> variables.studentSet(id).size()).sum();
     for (Room room : problem.rooms()) {
-      if (!room.type().equals(lesson.roomType().get()) || room.capacity() < students) {
-        model.addImplication(literal(requirement), v.rooms().get(room.id()).not());
+      if (!room.type().equals(type) || room.capacity() < students) {
+        model.addImplication(literal(requirement), byRoom.get(room.id()).not());
       }
     }
   }
@@ -183,7 +187,12 @@ final class DiagnosisModel {
     } else {
       model.addImplication(pinned, start);
     }
-    pin.roomId().ifPresent(room -> model.addImplication(pinned, v.rooms().get(room)));
+    for (int role = 0; role < pin.roomIds().size(); role++) {
+      int pinnedRole = role;
+      pin.roomIds()
+          .get(role)
+          .ifPresent(room -> model.addImplication(pinned, v.rooms().get(pinnedRole).get(room)));
+    }
   }
 
   /** H9. */
@@ -253,9 +262,11 @@ final class DiagnosisModel {
     // unplaced Session, so it removes no solution.
     LinearExprBuilder held = LinearExpr.newBuilder();
     for (Vars v : variables.all().values()) {
-      BoolVar z = v.rooms().get(room.id());
-      if (z != null) {
-        held.addTerm(z, v.session().length());
+      for (Map<String, BoolVar> role : v.rooms()) {
+        BoolVar z = role.get(room.id());
+        if (z != null) {
+          held.addTerm(z, v.session().length());
+        }
       }
     }
     model.addLessOrEqual(held, slots()).onlyEnforceIf(apart);

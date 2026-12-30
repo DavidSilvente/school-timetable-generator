@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.verifier;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static com.schooltimetable.engine.verifier.HardConstraint.BLOCK_SIMULTANEITY;
 import static com.schooltimetable.engine.verifier.HardConstraint.PIN;
@@ -494,5 +495,66 @@ class HardConstraintsTest {
 
     assertThat(report.violations()).hasSize(4);
     assertThat(verify(backward, reversed)).isEqualTo(report);
+  }
+
+  // Several Room types per Lesson: one Room per role
+
+  private static ProblemBuilder twoRoles(String... types) {
+    return base()
+        .room("gym1", 30, "gym")
+        .room("gym2", 30, "gym")
+        .room("court", 30, "court")
+        .room("small", 10, "court")
+        .lesson("L", List.of("T1"), List.of("G1"), List.of(1), List.of(types));
+  }
+
+  @Test
+  void acceptsOneRoomPerRole() {
+    assertViolations(verify(twoRoles("gym", "court"), atRooms("L", 0, 0, 0, "gym1", "court")));
+    assertViolations(verify(twoRoles("gym", "gym"), atRooms("L", 0, 0, 0, "gym1", "gym2")));
+  }
+
+  @Test
+  void reportsARoleWithoutItsRoom() {
+    assertViolations(
+        verify(twoRoles("gym", "court"), atRooms("L", 0, 0, 0, "gym1")),
+        violation(ROOM_TYPE, 0, 0, List.of(), id("L", 0)));
+  }
+
+  @Test
+  void reportsAWrongTypeAndATooSmallRoomOfTheSecondRole() {
+    assertViolations(
+        verify(twoRoles("gym", "court"), atRooms("L", 0, 0, 0, "gym1", "gym2")),
+        violation(ROOM_TYPE, 0, 0, List.of("gym2"), id("L", 0)));
+    assertViolations(
+        verify(twoRoles("gym", "court"), atRooms("L", 0, 0, 0, "gym1", "small")),
+        violation(ROOM_CAPACITY, 0, 0, List.of("small"), id("L", 0)));
+  }
+
+  @Test
+  void reportsOneRoomCoveringTwoRolesOfASession() {
+    assertViolations(
+        verify(twoRoles("gym", "gym"), atRooms("L", 0, 0, 0, "gym1", "gym1")),
+        violation(ROOM_CLASH, 0, 0, List.of("gym1"), id("L", 0)));
+  }
+
+  @Test
+  void reportsASecondRoleRoomHeldByAnotherSession() {
+    ProblemBuilder builder =
+        twoRoles("gym", "court").lesson("M", List.of("T2"), List.of("G2"), List.of(1), "court");
+
+    assertViolations(
+        verify(builder, atRooms("L", 0, 0, 0, "gym1", "court"), at("M", 0, 0, 0, "court")),
+        violation(ROOM_CLASH, 0, 0, List.of("court"), id("L", 0), id("M", 0)));
+  }
+
+  @Test
+  void reportsAPinnedRoomOfTheSecondRole() {
+    ProblemBuilder builder = twoRoles("gym", "gym").pinRooms("L", 0, 0, 0, null, "gym2");
+
+    assertViolations(verify(builder, atRooms("L", 0, 0, 0, "gym1", "gym2")));
+    assertViolations(
+        verify(builder, atRooms("L", 0, 0, 0, "gym2", "gym1")),
+        violation(PIN, 0, 0, List.of("gym2"), id("L", 0)));
   }
 }

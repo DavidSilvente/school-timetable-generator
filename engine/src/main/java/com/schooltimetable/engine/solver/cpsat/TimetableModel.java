@@ -10,7 +10,6 @@ import com.google.ortools.sat.LinearExprBuilder;
 import com.google.ortools.sat.Literal;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Lesson;
-import com.schooltimetable.engine.model.Pin;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.Session;
@@ -111,7 +110,10 @@ final class TimetableModel {
     List<Assignment> assignments = new ArrayList<>(vars.size());
     vars.forEach((id, v) ->
         assignments.add(
-            new Assignment(id, chosen(value, v.starts()).orElseThrow(), chosen(value, v.rooms()))));
+            new Assignment(
+                id,
+                chosen(value, v.starts()).orElseThrow(),
+                v.rooms().stream().map(role -> chosen(value, role).orElseThrow()).toList())));
     return new Timetable(assignments);
   }
 
@@ -127,12 +129,12 @@ final class TimetableModel {
   private void addSession(Session session) {
     Vars v =
         variables.add(
-            session, start -> isFeasibleStart(session, start), room -> isEligible(session, room));
+            session,
+            start -> isFeasibleStart(session, start),
+            (role, room) -> isEligible(session, role, room));
     // An empty domain makes ExactlyOne unsatisfiable, so the Problem is proved infeasible.
     model.addExactlyOne(v.starts().values().toArray(BoolVar[]::new));
-    if (session.lesson().roomType().isPresent()) {
-      model.addExactlyOne(v.rooms().values().toArray(BoolVar[]::new));
-    }
+    v.rooms().forEach(role -> model.addExactlyOne(role.values().toArray(BoolVar[]::new)));
   }
 
   /** H10, H5 and the start of H8. */
@@ -147,15 +149,20 @@ final class TimetableModel {
         .allMatch(t -> occupied.stream().noneMatch(t.unavailable()::contains));
   }
 
-  /** H6, H7 and the Room of H8. */
-  private boolean isEligible(Session session, Room room) {
+  /** H6, H7 and the Room of H8, for one role. */
+  private boolean isEligible(Session session, int role, Room room) {
     long students =
         session.lesson().studentSetIds().stream()
             .mapToLong(id -> variables.studentSet(id).size())
             .sum();
-    return session.lesson().roomType().equals(Optional.of(room.type()))
+    Optional<String> pinned =
+        problem
+            .pinOf(session.id())
+            .filter(pin -> role < pin.roomIds().size())
+            .flatMap(pin -> pin.roomIds().get(role));
+    return session.lesson().roomTypes().get(role).equals(room.type())
         && room.capacity() >= students
-        && problem.pinOf(session.id()).flatMap(Pin::roomId).map(room.id()::equals).orElse(true);
+        && pinned.map(room.id()::equals).orElse(true);
   }
 
   // H1–H3
@@ -379,11 +386,14 @@ final class TimetableModel {
             return;
           }
           v.starts().forEach((slot, x) -> model.addHint(x, slot.equals(before.start()) ? 1 : 0));
-          before
-              .roomId()
-              .filter(v.rooms()::containsKey)
-              .ifPresent(room ->
-                  v.rooms().forEach((other, z) -> model.addHint(z, other.equals(room) ? 1 : 0)));
+          for (int role = 0; role < Math.min(v.rooms().size(), before.roomIds().size()); role++) {
+            String room = before.roomIds().get(role);
+            if (v.rooms().get(role).containsKey(room)) {
+              v.rooms()
+                  .get(role)
+                  .forEach((other, z) -> model.addHint(z, other.equals(room) ? 1 : 0));
+            }
+          }
         });
   }
 
@@ -405,8 +415,8 @@ final class TimetableModel {
     if (possible) {
       kept.add(start);
     }
-    if (v.session().lesson().roomType().isPresent() && before.roomId().isPresent()) {
-      BoolVar room = v.rooms().get(before.roomId().get());
+    for (int role = 0; role < Math.min(v.rooms().size(), before.roomIds().size()); role++) {
+      BoolVar room = v.rooms().get(role).get(before.roomIds().get(role));
       possible &= room != null;
       if (room != null) {
         kept.add(room);
