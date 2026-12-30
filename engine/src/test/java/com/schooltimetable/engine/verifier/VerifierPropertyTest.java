@@ -15,6 +15,7 @@ import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
@@ -26,6 +27,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -239,7 +241,17 @@ class VerifierPropertyTest {
         blocks,
         pins,
         new SoftWeights(random.nextInt(3), random.nextInt(3), random.nextInt(3), random.nextInt(3)),
-        Optional.of(new Timetable(reference)));
+        Optional.of(new Timetable(reference)),
+        spreadRules(lessons));
+  }
+
+  /** A hard and a soft rule over every Lesson, on the first Day. */
+  private static List<SpreadRule> spreadRules(List<Lesson> lessons) {
+    List<String> ids = lessons.stream().map(Lesson::id).toList();
+    List<SpreadRule.Limit> limits = List.of(new SpreadRule.Limit(Set.of(0), 1, 1));
+    return List.of(
+        new SpreadRule("hard", ids, limits, OptionalInt.empty()),
+        new SpreadRule("soft", ids, limits, OptionalInt.of(2)));
   }
 
   /** No duplicate Assignments; some Sessions are missing, clash, or start where they do not fit. */
@@ -268,7 +280,8 @@ class VerifierPropertyTest {
         shuffled(problem.blocks(), random),
         shuffled(problem.pins(), random),
         problem.weights(),
-        problem.reference());
+        problem.reference(),
+        shuffled(problem.spreadRules(), random));
   }
 
   private static <T> List<T> shuffled(List<T> items, Random random) {

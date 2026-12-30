@@ -8,6 +8,7 @@ import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.Timetable;
@@ -25,7 +26,7 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 
-/** Evaluates a Timetable against H1–H10 and S1–S4 by counting, independent of any solver. */
+/** Evaluates a Timetable against H1–H11 and S1–S4 by counting, independent of any solver. */
 public final class TimetableVerifier {
 
   private final Problem problem;
@@ -59,6 +60,7 @@ public final class TimetableVerifier {
     problem.blocks().forEach(this::checkBlock);
     scoreGaps();
     scoreSpread();
+    problem.spreadRules().forEach(this::applySpreadRule);
     scoreUndesiredSlots();
     scoreChanges();
     return new VerificationReport(violations, new SoftScore(penalties, causes));
@@ -339,6 +341,41 @@ public final class TimetableVerifier {
               Optional.of(day),
               sessions.size() - 1,
               sessions));
+    }
+  }
+
+  /** H11 for a hard rule, else its S2 Penalty. */
+  private void applySpreadRule(SpreadRule rule) {
+    List<Session> placed =
+        rule.lessonIds().stream()
+            .flatMap(id -> problem.lesson(id).orElseThrow().sessions().stream())
+            .filter(this::fits)
+            .toList();
+    long deviation = 0;
+    for (SpreadRule.Limit limit : rule.limits()) {
+      deviation +=
+          limit.deviation(
+              placed.stream()
+                  .filter(s -> limit.days().contains(assigned.get(s.id()).start().day()))
+                  .count());
+    }
+    if (deviation == 0) {
+      return;
+    }
+    if (rule.isHard()) {
+      violations.add(
+          new HardViolation(
+              HardConstraint.SPREAD_RULE, ids(placed), List.of(rule.id()), Optional.empty()));
+    } else {
+      addPenalty(
+          new SoftPenalty(
+              SoftConstraint.SPREAD,
+              EntityKind.SPREAD_RULE,
+              rule.id(),
+              Optional.empty(),
+              Math.toIntExact(deviation),
+              Math.multiplyExact(deviation, rule.weight().getAsInt())),
+          placed);
     }
   }
 

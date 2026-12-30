@@ -74,10 +74,10 @@ class HardConstraintsTest {
   }
 
   @Test
-  void namesTheConstraintsH1ToH10() {
+  void namesTheConstraintsH1ToH11() {
     assertThat(HardConstraint.values())
         .extracting(HardConstraint::code)
-        .containsExactly("H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10");
+        .containsExactly("H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11");
   }
 
   // H1, S5.3

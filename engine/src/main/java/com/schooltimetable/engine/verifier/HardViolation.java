@@ -27,6 +27,7 @@ import java.util.Optional;
  *       Timetable)
  *   <tr><td>H9 Block<td>the Block<td>empty
  *   <tr><td>H10 Session fit<td>none<td>the assigned start
+ *   <tr><td>H11 Spread rule<td>the rule; sessions are all the placed ones of its Lessons<td>empty
  * </table>
  */
 public record HardViolation(

@@ -10,6 +10,7 @@ import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
@@ -18,6 +19,8 @@ import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 /** Concise construction of Problems for tests. */
@@ -33,6 +36,7 @@ public final class ProblemBuilder {
   private final List<Pin> pins = new ArrayList<>();
   private SoftWeights weights = SoftWeights.NONE;
   private Optional<Timetable> reference = Optional.empty();
+  private final List<SpreadRule> spreadRules = new ArrayList<>();
   private boolean autoSubjects = true;
 
   public static ProblemBuilder problem() {
@@ -149,6 +153,22 @@ public final class ProblemBuilder {
     return this;
   }
 
+  /** A hard spread rule; each limit is made with {@link #limit}. */
+  public ProblemBuilder hardSpread(String id, List<String> lessonIds, SpreadRule.Limit... limits) {
+    spreadRules.add(new SpreadRule(id, lessonIds, List.of(limits), OptionalInt.empty()));
+    return this;
+  }
+
+  public ProblemBuilder softSpread(
+      String id, int weight, List<String> lessonIds, SpreadRule.Limit... limits) {
+    spreadRules.add(new SpreadRule(id, lessonIds, List.of(limits), OptionalInt.of(weight)));
+    return this;
+  }
+
+  public static SpreadRule.Limit limit(int minimum, int maximum, Integer... days) {
+    return new SpreadRule.Limit(Set.of(days), minimum, maximum);
+  }
+
   public Problem build() {
     List<Subject> declared = new ArrayList<>(subjects);
     if (autoSubjects) {
@@ -159,6 +179,16 @@ public final class ProblemBuilder {
           .forEach(id -> declared.add(new Subject(id, id)));
     }
     return new Problem(
-        grid, teachers, studentSets, rooms, declared, lessons, blocks, pins, weights, reference);
+        grid,
+        teachers,
+        studentSets,
+        rooms,
+        declared,
+        lessons,
+        blocks,
+        pins,
+        weights,
+        reference,
+        spreadRules);
   }
 }

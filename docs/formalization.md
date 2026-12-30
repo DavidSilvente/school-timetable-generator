@@ -32,6 +32,8 @@ model, and its Soft score equals the objective value.
 | $n_s = \sum_{a \in A_s} \mathit{size}_a$ | Students in Session $s$ |
 | $S^R \subseteq S$ | Sessions whose Lesson requires a Room type $\sigma_s$ |
 | $\mathcal{B}$ | Simultaneous blocks; each a set of Lessons |
+| $\mathcal{P} = \mathcal{P}^H \cup \mathcal{P}^S$ | Spread rules, hard and soft; rule $\rho$ names a group of Lessons $L_\rho$ and limits $(E, \mathit{min}, \mathit{max}) \in M_\rho$ over Day sets $E \subseteq D$ (H11, S2) |
+| $v_\rho \in \mathbb{N}^+$ | Weight of a soft spread rule $\rho \in \mathcal{P}^S$ |
 | $\pi_s = (\tau^\pi_s, \rho^\pi_s)$ | Pin of $s$: starting Slot, optional Room |
 | $\alpha_s = (\tau^\alpha_s, r^\alpha_s)$ | Assignment of $s$ in the Reference timetable, if any |
 | $w_1,\dots,w_4 \in \mathbb{N}$ | Soft weights of S1–S4; $w_3$ weighs the plain undesired Slots of the Teachers |
@@ -82,6 +84,11 @@ $$y_{s,d,q} = \sum_{(d,p) \in F_s,\ p \le q \le p + \ell_s - 1} x_{s,d,p}$$
 | H8 | $x_{s,\tau^\pi_s} = 1$; $\ z_{s,\rho^\pi_s} = 1$ when the Pin has a Room |
 | H9 | $\sum_{s \in l,\ \ell_s = \lambda} x_{s,d,p} = \sum_{s \in l',\ \ell_s = \lambda} x_{s,d,p} \quad \forall b \in \mathcal{B}, \ l, l' \in b, \ \lambda, (d,p)$ |
 | H10 | by construction of $F_s$ |
+| H11 | $\mathit{min} \le n_{\rho,E} \le \mathit{max} \quad \forall \rho \in \mathcal{P}^H, (E, \mathit{min}, \mathit{max}) \in M_\rho$ |
+
+where $n_{\rho,E} = \sum_{l \in L_\rho} \sum_{s \in l} \sum_{(d,p) \in F_s,\ d \in E} x_{s,d,p}$
+counts the Sessions of the group starting on a Day of $E$; a Double period
+counts once.
 
 Notes:
 
@@ -123,6 +130,15 @@ Subgroup-level gaps are not counted in v1.
 **S2 Spread.** Sessions of a Lesson on Day $d$:
 $c_{l,d} = \sum_{s \in l} \sum_{p} x_{s,d,p}$; excess
 $e_{l,d} \ge c_{l,d} - 1$, $e_{l,d} \ge 0$. A Double period counts once.
+This term weighs the Soft weight $w_2$.
+
+Each soft spread rule adds, with its own weight, how far the counts of its
+group are outside their limits:
+
+$$\mathit{dev}_\rho = \sum_{(E, \mathit{min}, \mathit{max}) \in M_\rho} \max(0, \mathit{min} - n_{\rho,E}) + \max(0, n_{\rho,E} - \mathit{max})$$
+
+Its Penalty belongs to S2 and costs $v_\rho \, \mathit{dev}_\rho$, which is the
+XHSTT Linear cost of a SpreadEvents point of application.
 
 **S3 Undesired slots.** Each Teacher and Class group carries 0 or more
 Undesired sets $(N, v)$, each with its own positive weight. The plain undesired
@@ -142,7 +158,7 @@ $m_s = 1$. Sessions without a Reference assignment cost nothing.
 
 **Objective.**
 
-$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + u + w_4 \sum_s m_s$$
+$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + \sum_{\rho \in \mathcal{P}^S} v_\rho \, \mathit{dev}_\rho + u + w_4 \sum_s m_s$$
 
 All terms are integers. Hard constraints are constraints, not penalties, so
 there is no hard score level (ADR-0001).
@@ -150,7 +166,7 @@ there is no hard score level (ADR-0001).
 ## 5. CP-SAT mapping
 
 - **Optimization mode.** Variables only for pruned domains (H5–H8, H10);
-  `ExactlyOne` for H4; `AtMostOne` for H1–H3. Interval variables with
+  `ExactlyOne` for H4; `AtMostOne` for H1–H3; linear bounds for H11. Interval variables with
   `NoOverlap` on a linear time axis $d \cdot n + p$ were measured in the
   engine spike and dropped: slower to a first solution and worse scores
   ([spike report](spike-report.md#encodings-of-h1h3-formalization-5)).
@@ -172,6 +188,7 @@ there is no hard score level (ADR-0001).
   | Room requirement of Lesson $l$ | H6–H7 for the Sessions of $l$; H4 Rooms ($\sum_r z_{s,r} = 1$) under this literal and the Load literal together |
   | Pin of Session $s$ | H8 for $s$ |
   | Block $b$ | H9 for $b$ |
+  | Hard spread rule $\rho$ | H11 for $\rho$ |
   | Clashes of Teacher $t$ / Class group $g$ / Room $r$ | H1 / H2 / H3 for that resource |
 
   Domains are not pruned in this mode (pruning would hide the cause). On

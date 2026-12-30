@@ -1,6 +1,6 @@
 package com.schooltimetable.engine.verifier;
 
-/** The Hard constraints of PRD §4, in H1–H10 order. */
+/** The Hard constraints of PRD §4 and the hard spread rules, in H1–H11 order. */
 public enum HardConstraint {
   TEACHER_CLASH("H1"),
   STUDENT_CLASH("H2"),
@@ -11,7 +11,8 @@ public enum HardConstraint {
   ROOM_TYPE("H7"),
   PIN("H8"),
   BLOCK_SIMULTANEITY("H9"),
-  SESSION_FIT("H10");
+  SESSION_FIT("H10"),
+  SPREAD_RULE("H11");
 
   private final String code;
 
