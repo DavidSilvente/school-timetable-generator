@@ -47,6 +47,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Playwright builds and starts the app with Docker Compose.
       - run: npm test
+      # The containers are stopped by now but not removed, so their logs are still there.
+      - name: Collect app and database logs
+        if: failure()
+        run: |
+          mkdir -p test-results
+          docker compose -p timetable-e2e -f ../docker-compose.yml -f compose.e2e.yaml logs --no-color --timestamps > test-results/compose.log
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

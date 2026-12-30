@@ -44,7 +44,14 @@ npx playwright install chromium
 npm test
 ```
 
-Playwright builds and starts the app from `docker-compose.yml` on <http://localhost:18080>, with its own Compose project and a database that starts empty, so the data of a normal run is left alone. The first run builds the image and takes several minutes. On failure, open the report with `npx playwright show-report`; CI attaches it to the run.
+Playwright builds and starts the app from `docker-compose.yml` on <http://localhost:18080>, with its own Compose project and a database that starts empty, so the data of a normal run is left alone. The first run builds the image and takes several minutes. On failure, open the report with `npx playwright show-report`; CI attaches it to the run, with the app and database logs in `test-results/compose.log`.
+
+A local run leaves the containers stopped. To read their logs, or to remove them, from `e2e/`:
+
+```sh
+docker compose -p timetable-e2e -f ../docker-compose.yml -f compose.e2e.yaml logs
+docker compose -p timetable-e2e -f ../docker-compose.yml -f compose.e2e.yaml down -v
+```
 
 To run without rebuilding the image:
 
