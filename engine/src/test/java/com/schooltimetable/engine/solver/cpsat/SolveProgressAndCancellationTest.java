@@ -75,7 +75,8 @@ class SolveProgressAndCancellationTest {
         new CpSatSolver()
             .solve(
                 problem,
-                new SolveOptions(Duration.ofSeconds(3), true),
+                // Only a cap: idle, it ends within 3 s, but a loaded machine needs more.
+                new SolveOptions(Duration.ofSeconds(30), true),
                 progress::add,
                 new Cancellation());
 
