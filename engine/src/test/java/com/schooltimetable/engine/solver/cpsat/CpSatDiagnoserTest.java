@@ -20,6 +20,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.diagnosis.ConflictGroup;
@@ -44,6 +45,53 @@ class CpSatDiagnoserTest {
 
   private static final Duration LIMIT = Duration.ofSeconds(10);
   private static final long SEED = 1;
+
+  // H11 and H12
+
+  @Test
+  void aHardDailyMaximumIsNamedWithTheClashesAndTheLoads() {
+    Problem problem =
+        lessonsOfOneTeacher(TeacherLimit.hard(TeacherLimit.Kind.PERIODS_PER_DAY, 1), 6);
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrderElementsOf(
+            withLoads(6, group(Kind.TEACHER_MAX_PERIODS, "T"), group(TEACHER_CLASHES, "T")));
+  }
+
+  @Test
+  void aHardMaximumOfDaysIsNamedWithTheClashesAndTheLoads() {
+    Problem problem = lessonsOfOneTeacher(TeacherLimit.hard(TeacherLimit.Kind.DAYS, 1), 7);
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrderElementsOf(
+            withLoads(7, group(Kind.TEACHER_MAX_DAYS, "T"), group(TEACHER_CLASHES, "T")));
+  }
+
+  @Test
+  void aSoftLimitIsNoCauseOfInfeasibility() {
+    Problem problem = lessonsOfOneTeacher(TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1, 100), 7);
+
+    assertThat(new CpSatDiagnoser().diagnose(problem, new SolveOptions(LIMIT)).status())
+        .isEqualTo(Diagnosis.Status.FEASIBLE);
+  }
+
+  /** One-Period Lessons of Teacher T, each to its own Class group, on the default grid. */
+  private static Problem lessonsOfOneTeacher(TeacherLimit limit, int lessons) {
+    ProblemBuilder builder =
+        problem().teacher(new Teacher("T", "T", Set.of(), Set.of(), List.of(), List.of(limit)));
+    for (int i = 0; i < lessons; i++) {
+      builder.classGroup("G" + i, 30).lesson("L" + i, "T", "G" + i, 1);
+    }
+    return builder.build();
+  }
+
+  private static List<ConflictGroup> withLoads(int lessons, ConflictGroup... others) {
+    List<ConflictGroup> expected = new ArrayList<>(List.of(others));
+    for (int i = 0; i < lessons; i++) {
+      expected.add(group(LESSON_LOAD, "L" + i));
+    }
+    return expected;
+  }
 
   // The four variants of S6
 

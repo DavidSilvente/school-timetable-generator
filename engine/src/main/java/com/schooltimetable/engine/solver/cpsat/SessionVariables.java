@@ -157,6 +157,24 @@ final class SessionVariables {
     return bySlot;
   }
 
+  /** Per Day of the grid, per Slot the Teacher may occupy, the start literals that occupy it. */
+  List<List<List<BoolVar>>> occupancyByDay(Teacher teacher) {
+    List<List<List<BoolVar>>> days = new ArrayList<>();
+    for (int day = 0; day < problem.timeGrid().dayCount(); day++) {
+      days.add(new ArrayList<>());
+    }
+    occupancyBySlot(taughtBy(teacher))
+        .forEach((slot, literals) -> days.get(slot.day()).add(literals));
+    return days;
+  }
+
+  /** A literal holding exactly when any of {@code literals} does. */
+  BoolVar anyOf(List<BoolVar> literals) {
+    BoolVar any = model.newBoolVar("any");
+    model.addMaxEquality(any, literals.toArray(BoolVar[]::new));
+    return any;
+  }
+
   /** Per Slot, one literal per role of a Session that may hold the Room then (the v of H3). */
   Map<Slot, List<BoolVar>> roomOccupancyBySlot(Room room) {
     Map<Slot, List<BoolVar>> bySlot = new TreeMap<>();

@@ -29,7 +29,11 @@ public record ConflictGroup(Kind kind, String entityId, OptionalInt sessionIndex
     /** H2 for one Class group. */
     CLASS_GROUP_CLASHES,
     /** H3 for one Room. */
-    ROOM_CLASHES
+    ROOM_CLASHES,
+    /** H11 for one Teacher. */
+    TEACHER_MAX_DAYS,
+    /** H12 for one Teacher. */
+    TEACHER_MAX_PERIODS
   }
 
   public ConflictGroup {

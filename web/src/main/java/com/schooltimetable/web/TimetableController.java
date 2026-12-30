@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -248,7 +249,8 @@ class TimetableController {
   /** Penalties by constraint, costliest first, then by entity id and Day. */
   private static Score score(SoftScore score) {
     Map<SoftConstraint, Long> byConstraint = new EnumMap<>(SoftConstraint.class);
-    for (SoftConstraint constraint : SoftConstraint.values()) {
+    // The web app has no Teacher limits, so S5 and S6 are not part of its Score.
+    for (SoftConstraint constraint : EnumSet.range(SoftConstraint.GAPS, SoftConstraint.CHANGES)) {
       byConstraint.put(constraint, score.total(constraint));
     }
     List<Penalty> penalties =

@@ -12,6 +12,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
@@ -31,7 +32,7 @@ import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** S4.1 and S4.2 on random Problems. */
+/** S4.1 and S4.2 on random Problems, with soft and hard Teacher limits. */
 class CpSatSolverPropertyTest {
 
   private static final int CASES = 40;
@@ -165,7 +166,13 @@ class CpSatSolverPropertyTest {
             .weights(random.nextInt(4), random.nextInt(4), random.nextInt(4), random.nextInt(4));
     for (String id : List.of("T0", "T1", "T2")) {
       builder.teacher(
-          new Teacher(id, id, randomSlots(random, 6), randomSlots(random, 6), randomSets(random)));
+          new Teacher(
+              id,
+              id,
+              randomSlots(random, 6),
+              randomSlots(random, 6),
+              randomSets(random),
+              randomLimits(random)));
     }
     List<Assignment> reference = new ArrayList<>();
     for (int i = 0; i < 6 + random.nextInt(6); i++) {
@@ -196,6 +203,24 @@ class CpSatSolverPropertyTest {
 
   private static StudentGroup classGroup(Random random, String id, int size) {
     return new StudentGroup(id, id, size, Optional.empty(), Optional.empty(), randomSets(random));
+  }
+
+  private static List<TeacherLimit> randomLimits(Random random) {
+    List<TeacherLimit> limits = new ArrayList<>();
+    if (random.nextBoolean()) {
+      limits.add(
+          TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1 + random.nextInt(3), 1 + random.nextInt(5)));
+    }
+    if (random.nextBoolean()) {
+      limits.add(
+          TeacherLimit.soft(
+              TeacherLimit.Kind.PERIODS_PER_DAY, 1 + random.nextInt(2), 1 + random.nextInt(5)));
+    }
+    if (random.nextInt(4) == 0) {
+      limits.add(TeacherLimit.hard(TeacherLimit.Kind.DAYS, 4));
+      limits.add(TeacherLimit.hard(TeacherLimit.Kind.PERIODS_PER_DAY, 4));
+    }
+    return limits;
   }
 
   private static List<UndesiredSet> randomSets(Random random) {

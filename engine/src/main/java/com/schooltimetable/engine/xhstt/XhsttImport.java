@@ -12,6 +12,8 @@ import com.schooltimetable.engine.model.SoftWeights;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
+import com.schooltimetable.engine.model.TeacherLimit.Kind;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
@@ -320,7 +322,7 @@ public final class XhsttImport {
 
   private Teacher teacher(String id) {
     Set<Slot> closed = slots(requiredUnavailableTimes.getOrDefault(id, Set.of()));
-    return new Teacher(id, id, closed, Set.of(), undesiredSets(id));
+    return new Teacher(id, id, closed, Set.of(), undesiredSets(id), limits(id));
   }
 
   private StudentGroup classGroup(String id) {
@@ -340,6 +342,56 @@ public final class XhsttImport {
       }
     }
     return sets;
+  }
+
+  /** One limit per ClusterBusyTimes or LimitBusyTimes naming the Teacher that means a maximum. */
+  private List<TeacherLimit> limits(String teacher) {
+    List<TeacherLimit> limits = new ArrayList<>();
+    for (XhsttConstraint constraint : instance.constraints()) {
+      switch (constraint) {
+        case XhsttConstraint.ClusterBusyTimes c when meansMaximum(c.timeGroups(), c.minimum()) ->
+            addLimits(limits, teacher, c.resources(), c.header(), Kind.DAYS, c.maximum());
+        case XhsttConstraint.LimitBusyTimes c when meansMaximum(c.timeGroups(), c.minimum()) ->
+            addLimits(
+                limits, teacher, c.resources(), c.header(), Kind.PERIODS_PER_DAY, c.maximum());
+        default -> {}
+      }
+    }
+    return limits;
+  }
+
+  /** Weight 0 costs nothing, hard or soft. */
+  private static void addLimits(
+      List<TeacherLimit> limits,
+      String teacher,
+      List<String> resources,
+      XhsttConstraint.Header header,
+      Kind kind,
+      int maximum) {
+    if (header.weight() == 0) {
+      return;
+    }
+    TeacherLimit limit =
+        header.required()
+            ? TeacherLimit.hard(kind, maximum)
+            : TeacherLimit.soft(kind, maximum, header.weight());
+    resources.stream().filter(teacher::equals).forEach(r -> limits.add(limit));
+  }
+
+  /** A Teacher limit counts each Day, and has no minimum. */
+  private boolean meansMaximum(List<String> timeGroups, int minimum) {
+    return minimum == 0
+        && timeGroups.size() == instance.days().size()
+        && Set.copyOf(timeGroups).equals(Set.copyOf(instance.days()));
+  }
+
+  /** How many of the resources of a busy-times constraint the Problem does not limit. */
+  private long unlimited(List<String> resources, List<String> timeGroups, int minimum) {
+    return meansMaximum(timeGroups, minimum)
+        ? resources.stream()
+            .filter(r -> problem.room(r).isPresent() || problem.studentSet(r).isPresent())
+            .count()
+        : resources.size();
   }
 
   private Set<Slot> slots(Set<String> times) {
@@ -377,8 +429,10 @@ public final class XhsttImport {
               c.resources().stream()
                   .filter(r -> !c.times().isEmpty() && dropsUnavailability(r, c.header()))
                   .count();
-          case XhsttConstraint.ClusterBusyTimes c -> c.resources().size();
-          case XhsttConstraint.LimitBusyTimes c -> c.resources().size();
+          case XhsttConstraint.ClusterBusyTimes c ->
+              unlimited(c.resources(), c.timeGroups(), c.minimum());
+          case XhsttConstraint.LimitBusyTimes c ->
+              unlimited(c.resources(), c.timeGroups(), c.minimum());
         };
     if (points > 0) {
       XhsttConstraint.Header header = constraint.header();

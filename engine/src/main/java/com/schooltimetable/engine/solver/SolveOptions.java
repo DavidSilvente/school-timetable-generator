@@ -7,7 +7,7 @@ import java.util.Objects;
  * Limits and mode of one solver run.
  *
  * @param minimizeChangesFirst with a Reference timetable, first minimize the number of changed
- *     Sessions, then the weighted S1–S4 sum among the timetables with that number; without one it
+ *     Sessions, then the weighted S1–S6 sum among the timetables with that number; without one it
  *     has no effect
  */
 public record SolveOptions(Duration timeLimit, boolean minimizeChangesFirst) {

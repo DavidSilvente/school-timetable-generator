@@ -23,6 +23,7 @@ model, and its Soft score equals the objective value.
 | $T$ | Teachers; $U_t \subseteq Q$ unavailable Slots of $t$ |
 | $G$ | Class groups; $\mathit{size}_a$ size of Student set $a$ |
 | $\mathcal{N}_e$, $e \in T \cup G$ | Undesired sets $(N, v)$ of $e$: Slots $N \subseteq Q$ and weight $v \in \mathbb{N}$ (S3) |
+| $\mathcal{M}_t$, $t \in T$ | Teacher limits $(k, m, v)$ of $t$: kind $k$ (busy Days, or busy Periods per Day), maximum $m \in \mathbb{N}$ and either a weight $v > 0$ (soft) or none (hard) |
 | $\Delta_g$ | Divisions of Class group $g$; each $\delta \in \Delta_g$ is a set of Subgroups |
 | $R$ | Rooms; $\mathit{cap}_r$ capacity, $\mathit{type}_r$ Room type |
 | $L$ | Lessons |
@@ -84,6 +85,16 @@ $$y_{s,d,q} = \sum_{(d,p) \in F_s,\ p \le q \le p + \ell_s - 1} x_{s,d,p}$$
 | H8 | $x_{s,\tau^\pi_s} = 1$; $\ z_{s,i,\rho^\pi_{s,i}} = 1$ for every role the Pin gives a Room |
 | H9 | $\sum_{s \in l,\ \ell_s = \lambda} x_{s,d,p} = \sum_{s \in l',\ \ell_s = \lambda} x_{s,d,p} \quad \forall b \in \mathcal{B}, \ l, l' \in b, \ \lambda, (d,p)$ |
 | H10 | by construction of $F_s$ |
+| H11 | $\sum_{d} \mathit{on}_{t,d} \le m \quad \forall t \in T$, hard $(\text{Days}, m) \in \mathcal{M}_t$ |
+| H12 | $\mathit{load}_{t,d} \le m \quad \forall t \in T, d \in D$, hard $(\text{Periods per Day}, m) \in \mathcal{M}_t$ |
+
+For H11, H12, S5 and S6, with $b_{t,d,q}$ whether Teacher $t$ is busy in the
+Slot (the Boolean OR of $y_{s,d,q}$ over the Sessions of $t$, their sum under
+H1):
+
+$$\mathit{load}_{t,d} = \sum_q b_{t,d,q}, \qquad \mathit{on}_{t,d} = \bigvee_q b_{t,d,q}$$
+
+A Period counts once however many Sessions clash in it.
 
 Notes:
 
@@ -146,9 +157,19 @@ every role $i \le k_s$ the reference has a Room for,
 $m_s \ge 1 - z_{s,i,r^\alpha_{s,i}}$: a Session counts at most once. If $\tau^\alpha_s \notin F_s$ then
 $m_s = 1$. Sessions without a Reference assignment cost nothing.
 
+**S5 Days above a maximum and S6 Periods above a daily maximum.** For each
+soft Teacher limit $(k, m, v)$ the deviation is the excess over $m$: of the
+busy Days of the week, or of the busy Periods of every Day.
+
+$$f = \sum_{t \in T} \Big( \sum_{(\text{Days}, m, v) \in \mathcal{M}_t} v \max\big(0, \textstyle\sum_d \mathit{on}_{t,d} - m\big) + \sum_{(\text{Periods}, m, v) \in \mathcal{M}_t} v \sum_d \max(0, \mathit{load}_{t,d} - m) \Big)$$
+
+This is the Linear cost XHSTT gives to ClusterBusyTimes over the Days and to
+LimitBusyTimes per Day, when they have no minimum ([xhstt.md](xhstt.md)). The
+Verifier reports one S5 Penalty per limit and one S6 Penalty per limit and Day.
+
 **Objective.**
 
-$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + u + w_4 \sum_s m_s$$
+$$\min\ w_1 \sum_{e \in T \cup G} \sum_d \mathit{gaps}(e,d) + w_2 \sum_{l,d} e_{l,d} + u + w_4 \sum_s m_s + f$$
 
 All terms are integers. Hard constraints are constraints, not penalties, so
 there is no hard score level (ADR-0001).
@@ -178,6 +199,8 @@ there is no hard score level (ADR-0001).
   | Room requirement of Lesson $l$ | H6–H7 for every role of the Sessions of $l$; H4 Rooms ($\sum_r z_{s,i,r} = 1$) under this literal and the Load literal together |
   | Pin of Session $s$ | H8 for $s$ |
   | Block $b$ | H9 for $b$ |
+  | Maximum Days of Teacher $t$ | H11 for $t$ |
+  | Maximum Periods per Day of Teacher $t$ | H12 for $t$ |
   | Clashes of Teacher $t$ / Class group $g$ / Room $r$ | H1 / H2 / H3 for that resource |
 
   Domains are not pruned in this mode (pruning would hide the cause). On
@@ -189,7 +212,9 @@ there is no hard score level (ADR-0001).
   solver prove plain overloads within the time limit: under each Clashes
   literal, the placed periods of a Teacher's Sessions, of a cohort's Sessions
   and of a Room's Sessions are at most the number of Slots; under a Teacher's
-  Clashes and Availability literals together, at most its available Slots.
+  Clashes and Availability literals together, at most its available Slots;
+  under its Clashes literal and a maximum's literal, at most $m \cdot |P|$
+  (H11) or $m \cdot |D|$ (H12).
   Known gap: an overload of Double periods (more Doubles than pairs of
   consecutive Periods without a Break) is not counted and may end `UNKNOWN`.
 

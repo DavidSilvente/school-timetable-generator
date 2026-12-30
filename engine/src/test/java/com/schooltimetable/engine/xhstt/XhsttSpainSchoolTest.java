@@ -2,15 +2,21 @@ package com.schooltimetable.engine.xhstt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Problem;
+import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.cpsat.CpSatSolver;
+import com.schooltimetable.engine.verifier.TimetableVerifier;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.BeforeAll;
@@ -51,6 +57,44 @@ class XhsttSpainSchoolTest {
     assertThat(instance.constraints()).filteredOn(c -> c.header().required()).hasSize(62);
   }
 
+  /** A random timetable with a crowded Monday, as a solved one costs 0 on these constraints. */
+  @Test
+  void scoresEachTeacherLimitOfAPerturbedTimetableAsTheEvaluatorDoes() {
+    XhsttInstance instance = archive.instances().getFirst();
+    XhsttImport imported = XhsttImport.of(instance);
+    Random random = new Random(1);
+    int periods = imported.problem().timeGrid().periodCount();
+    Timetable timetable =
+        new Timetable(
+            imported.problem().sessions().stream()
+                .map(session ->
+                    new Assignment(
+                        session.id(),
+                        new Slot(
+                            random.nextInt(3) == 0
+                                ? 0
+                                : random.nextInt(imported.problem().timeGrid().dayCount()),
+                            random.nextInt(periods - session.length() + 1)),
+                        session.lesson().roomTypes().stream()
+                            .map(type -> firstRoom(imported.problem(), type))
+                            .toList()))
+                .toList());
+
+    XhsttCost cost = XhsttEvaluator.evaluate(instance, imported.solution(timetable));
+
+    for (String type : List.of("ClusterBusyTimesConstraint", "LimitBusyTimesConstraint")) {
+      assertThat(
+              cost.constraints().stream()
+                  .filter(c -> c.type().equals(type))
+                  .mapToLong(XhsttCost.ConstraintCost::cost)
+                  .sum())
+          .as(type)
+          .isPositive();
+    }
+    XhsttRunTest.assertLimitCosts(
+        instance, cost, TimetableVerifier.verify(imported.problem(), timetable).softScore());
+  }
+
   @Test
   void theClosingLessonsHoldTheUnavailableRoomsAndStayOutOfTheSolution() {
     XhsttInstance instance = archive.instances().getFirst();
@@ -81,6 +125,14 @@ class XhsttSpainSchoolTest {
         .extracting(XhsttSolution.SolutionEvent::event)
         .allMatch(instance.events()::containsKey);
     assertThat(XhsttEvaluator.evaluate(instance, solution).infeasibility()).isZero();
+  }
+
+  private static String firstRoom(Problem problem, String type) {
+    return problem.rooms().stream()
+        .filter(room -> room.type().equals(type))
+        .findFirst()
+        .orElseThrow()
+        .id();
   }
 
   @ParameterizedTest(name = "{0}: {1} / {2}")

@@ -15,6 +15,7 @@ import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
 import com.schooltimetable.engine.solver.diagnosis.ConflictGroup;
@@ -47,6 +48,7 @@ final class DiagnosisModel {
     this.variables = new SessionVariables(problem, model);
     problem.sessions().forEach(this::addSession);
     problem.teachers().forEach(this::addAvailability);
+    problem.teachers().forEach(this::addLimits);
     problem.pins().forEach(this::addPin);
     problem.blocks().forEach(this::addBlock);
     problem.teachers().forEach(this::addTeacherClashes);
@@ -121,6 +123,52 @@ final class DiagnosisModel {
               starts.forEach(x -> model.addImplication(available, x.not()));
             }
           });
+    }
+  }
+
+  /**
+   * H11 and H12, one group for each. A busy Period counts once, as H1 need not hold here. The
+   * redundant counts under the Clashes literal mirror the one of Availability.
+   */
+  private void addLimits(Teacher teacher) {
+    addLimit(teacher, TeacherLimit.Kind.DAYS, Kind.TEACHER_MAX_DAYS);
+    addLimit(teacher, TeacherLimit.Kind.PERIODS_PER_DAY, Kind.TEACHER_MAX_PERIODS);
+  }
+
+  private void addLimit(Teacher teacher, TeacherLimit.Kind limited, Kind kind) {
+    ConflictGroup group = ConflictGroup.of(kind, teacher.id());
+    List<Integer> maxima =
+        teacher.limits().stream()
+            .filter(l -> l.isHard() && l.kind() == limited)
+            .map(TeacherLimit::maximum)
+            .toList();
+    if (maxima.isEmpty() || !included.test(group)) {
+      return;
+    }
+    int maximum = Collections.min(maxima);
+    BoolVar within = literal(group);
+    List<List<BoolVar>> days =
+        variables.occupancyByDay(teacher).stream()
+            .map(day -> day.stream().map(variables::anyOf).toList())
+            .toList();
+    TimeGrid grid = problem.timeGrid();
+    long most;
+    if (limited == TeacherLimit.Kind.DAYS) {
+      BoolVar[] busy =
+          days.stream()
+              .filter(periods -> !periods.isEmpty())
+              .map(variables::anyOf)
+              .toArray(BoolVar[]::new);
+      model.addLessOrEqual(LinearExpr.sum(busy), maximum).onlyEnforceIf(within);
+      most = (long) maximum * grid.periodCount();
+    } else {
+      days.forEach(periods ->
+          model.addLessOrEqual(SessionVariables.sum(periods), maximum).onlyEnforceIf(within));
+      most = (long) maximum * grid.dayCount();
+    }
+    ConflictGroup clashes = ConflictGroup.of(Kind.TEACHER_CLASHES, teacher.id());
+    if (included.test(clashes)) {
+      atMostPeriods(variables.taughtBy(teacher), most, within, literal(clashes));
     }
   }
 

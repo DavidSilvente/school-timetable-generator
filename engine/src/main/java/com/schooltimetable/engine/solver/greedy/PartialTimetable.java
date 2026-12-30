@@ -7,8 +7,11 @@ import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
+import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -45,12 +48,18 @@ final class PartialTimetable {
     return placed.get(id).assignment();
   }
 
-  /** Whether the Session can take this start and these Rooms without breaking H1–H3, H5 or H10. */
+  /**
+   * Whether the Session can take this start and these Rooms without breaking H1–H3, H5, H10, H11 or
+   * H12.
+   */
   boolean canPlace(Session session, Slot start, List<String> roomIds) {
     if (!grid.fits(start, session.length())) {
       return false;
     }
     Lesson lesson = session.lesson();
+    if (!lesson.teacherIds().stream().allMatch(id -> withinHardLimits(id, start, session))) {
+      return false;
+    }
     for (Slot slot : grid.occupied(start, session.length())) {
       for (String teacherId : lesson.teacherIds()) {
         if (problem.teacher(teacherId).orElseThrow().unavailable().contains(slot)) {
@@ -65,6 +74,53 @@ final class PartialTimetable {
       }
     }
     return true;
+  }
+
+  /** H11 and H12, the Teacher being free in the Slots of the Session (H1). */
+  private boolean withinHardLimits(String teacherId, Slot start, Session session) {
+    for (TeacherLimit limit : problem.teacher(teacherId).orElseThrow().limits()) {
+      if (!limit.isHard()) {
+        continue;
+      }
+      int[][] busy = busy(teacherBusy, teacherId);
+      int periods = busyPeriods(busy[start.day()]);
+      int value =
+          switch (limit.kind()) {
+            case DAYS -> busyDays(busy) + (periods == 0 ? 1 : 0);
+            case PERIODS_PER_DAY -> periods + session.length();
+          };
+      if (limit.excess(value) > 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** S5 and S6 for one Teacher. */
+  private long limitCost(Teacher teacher) {
+    long cost = 0;
+    for (TeacherLimit limit : teacher.limits()) {
+      if (limit.isHard()) {
+        continue;
+      }
+      int[][] busy = busy(teacherBusy, teacher.id());
+      int excess =
+          switch (limit.kind()) {
+            case DAYS -> limit.excess(busyDays(busy));
+            case PERIODS_PER_DAY ->
+                Arrays.stream(busy).mapToInt(day -> limit.excess(busyPeriods(day))).sum();
+          };
+      cost += Math.multiplyFull(limit.weight().getAsInt(), excess);
+    }
+    return cost;
+  }
+
+  private static int busyDays(int[][] busy) {
+    return (int) Arrays.stream(busy).filter(day -> busyPeriods(day) > 0).count();
+  }
+
+  private static int busyPeriods(int[] day) {
+    return (int) Arrays.stream(day).filter(sessions -> sessions > 0).count();
   }
 
   private boolean clash(Lesson a, Lesson b) {
@@ -82,18 +138,18 @@ final class PartialTimetable {
     long spread = lessonDay(session)[day]++ > 0 ? 1 : 0;
     long gaps = 0;
     long undesired = 0;
+    long limits = 0;
     for (String teacherId : session.lesson().teacherIds()) {
+      Teacher teacher = problem.teacher(teacherId).orElseThrow();
       int[] busy = busy(teacherBusy, teacherId)[day];
       gaps -= gaps(busy);
+      limits -= limitCost(teacher);
       for (Slot slot : grid.occupied(start, session.length())) {
         busy[slot.period()]++;
-        undesired +=
-            problem
-                .teacher(teacherId)
-                .orElseThrow()
-                .undesiredWeight(slot, problem.weights().undesiredSlots());
+        undesired += teacher.undesiredWeight(slot, problem.weights().undesiredSlots());
       }
       gaps += gaps(busy);
+      limits += limitCost(teacher);
     }
     for (String groupId : classGroups(session.lesson())) {
       int[] busy = busy(classGroupBusy, groupId)[day];
@@ -112,6 +168,7 @@ final class PartialTimetable {
     return problem.weights().gaps() * gaps
         + problem.weights().spread() * spread
         + undesired
+        + limits
         + problem.weights().changes() * (changed(session, assignment) ? 1L : 0L);
   }
 

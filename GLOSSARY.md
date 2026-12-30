@@ -31,7 +31,8 @@ One Day and one Period. The atomic unit of time.
 ### People and places
 
 **Teacher** (profesor):
-A person who teaches Sessions. Has Unavailable slots and Undesired slots.
+A person who teaches Sessions. Has Unavailable slots, Undesired slots and
+Teacher limits.
 
 **Unavailable slot** (no disponible):
 A Slot in which a Teacher cannot teach (hard, H5).
@@ -44,6 +45,11 @@ slots everywhere else.
 **Undesired set** (conjunto de franjas no deseadas):
 Undesired slots with their own weight. A Teacher or a Class group has any
 number of them; a Teacher's plain Undesired slots weigh the S3 Soft weight.
+
+**Teacher limit** (límite del profesor):
+A maximum of busy Days (a Day is busy when the Teacher teaches in any of its
+Periods) or of busy Periods per Day. A Teacher has any number of them, each
+hard (H11, H12) or soft with its own weight (S5, S6).
 
 **Class group** (grupo):
 A stable set of students who follow most Lessons together, such as "1.º ESO A".
@@ -152,10 +158,10 @@ The previous Timetable a regeneration should change as little as possible
 (S4).
 
 **Hard constraint** (restricción obligatoria):
-A rule every valid Timetable satisfies (H1–H10).
+A rule every valid Timetable satisfies (H1–H12).
 
 **Soft constraint** (restricción deseable):
-A rule whose violations cost Penalty points (S1–S4).
+A rule whose violations cost Penalty points (S1–S6).
 
 **Soft weight** (peso):
 A non-negative integer multiplying the violations of one Soft constraint. 0
@@ -179,7 +185,7 @@ A Timetable with no Hard constraint violation.
 
 **Progress** (progreso):
 The report of a running solve each time its best complete Timetable so far
-changes: the weighted S1–S4 sum of that Timetable, how many times the best has
+changes: the weighted S1–S6 sum of that Timetable, how many times the best has
 changed and the time since the solve started.
 
 **Cancellation** (cancelación; "Detener" in the UI):
