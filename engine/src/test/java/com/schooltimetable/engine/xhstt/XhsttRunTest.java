@@ -24,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -139,10 +141,11 @@ class XhsttRunTest {
         .isEqualTo(report.softScore().total(SoftConstraint.UNDESIRED_SLOTS));
     for (XhsttCost.ConstraintCost spread : withoutPostSolve.constraints()) {
       if (spread.type().equals("SpreadEventsConstraint")) {
+        Set<String> rules = spreadRuleIds(instance, spread.id());
         // Ours is 0 for the hard one, which the Verifier reports as a violation instead.
         assertThat(
                 report.softScore().penalties().stream()
-                    .filter(p -> p.entityId().startsWith(spread.id() + "/"))
+                    .filter(p -> rules.contains(p.entityId()))
                     .mapToLong(SoftPenalty::cost)
                     .sum())
             .as(spread.id())
@@ -156,6 +159,15 @@ class XhsttRunTest {
         .filter(part -> isOpen(instance, part))
         .forEach(part -> System.out.printf("  left open: %s at %s%n", part.event(), part.time()));
     return Optional.of(new Costs(withoutPostSolve, withPostSolve));
+  }
+
+  /** One per event group of the SpreadEvents, as XhsttImport names them. */
+  private static Set<String> spreadRuleIds(XhsttInstance instance, String constraint) {
+    return instance.constraints().stream()
+        .filter(c -> c.header().id().equals(constraint))
+        .flatMap(c -> ((XhsttConstraint.SpreadEvents) c).eventGroups().stream())
+        .map(group -> constraint + "/" + group)
+        .collect(Collectors.toSet());
   }
 
   private static boolean isOpen(XhsttInstance instance, XhsttSolution.SolutionEvent part) {

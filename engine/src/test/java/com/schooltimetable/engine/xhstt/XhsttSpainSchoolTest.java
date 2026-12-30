@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Random;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,21 @@ class XhsttSpainSchoolTest {
             durations -> assertThat(durations.stream().mapToInt(d -> d).sum()).isEqualTo(439));
     assertThat(instance.constraints()).hasSize(79);
     assertThat(instance.constraints()).filteredOn(c -> c.header().required()).hasSize(62);
+  }
+
+  @Test
+  void costsEachSpreadEventsAsTheEvaluatorDoes() {
+    XhsttInstance instance = archive.instances().getFirst();
+    XhsttImport imported = XhsttImport.of(instance);
+
+    XhsttSpreadCostTest.Compared compared =
+        XhsttSpreadCostTest.assertSameSpreadCosts(
+            instance,
+            imported,
+            XhsttSpreadCostTest.anyTimetable(imported.problem(), new Random(5)));
+
+    assertThat(compared.soft()).isPositive();
+    assertThat(compared.hard()).isPositive();
   }
 
   @ParameterizedTest(name = "{0}: {1} / {2}")
