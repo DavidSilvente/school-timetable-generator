@@ -1,0 +1,318 @@
+package com.schooltimetable.engine.xhstt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+import com.schooltimetable.engine.model.Assignment;
+import com.schooltimetable.engine.model.Lesson;
+import com.schooltimetable.engine.model.Problem;
+import com.schooltimetable.engine.model.Room;
+import com.schooltimetable.engine.model.SessionId;
+import com.schooltimetable.engine.model.SimultaneousBlock;
+import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.SoftWeights;
+import com.schooltimetable.engine.model.StudentGroup;
+import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.verifier.TimetableVerifier;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/** Days Mon and Tue of two times each; classes C1 and C2, teachers T1 and T2, rooms G and P. */
+class XhsttImportTest {
+
+  private static final List<String> ALL = List.of("A", "B");
+
+  private static XhsttConstraint.Header hard(String id) {
+    return new XhsttConstraint.Header(id, true, 1);
+  }
+
+  private static XhsttConstraint.Header soft(String id) {
+    return new XhsttConstraint.Header(id, false, 5);
+  }
+
+  private static final XhsttConstraint CLASHES =
+      new XhsttConstraint.AvoidClashes(
+          hard("clashes"), List.of("C1", "C2", "T1", "T2", "G1", "G2", "P1"));
+
+  private static XhsttConstraint unavailable(
+      XhsttConstraint.Header header, String resource, String... times) {
+    return new XhsttConstraint.AvoidUnavailableTimes(header, List.of(resource), Set.of(times));
+  }
+
+  private static XhsttConstraint spread(
+      XhsttConstraint.Header header, List<String> groups, String... timeGroups) {
+    return new XhsttConstraint.SpreadEvents(
+        header,
+        groups,
+        Arrays.stream(timeGroups).map(g -> new XhsttConstraint.SpreadLimit(g, 0, 1)).toList());
+  }
+
+  private static XhsttInstance.EventResource pre(String resource) {
+    return new XhsttInstance.EventResource(resource, null, null);
+  }
+
+  private static XhsttInstance.EventResource open(String role) {
+    return new XhsttInstance.EventResource(null, role, "Room");
+  }
+
+  private static XhsttInstance.Event event(
+      String id, int duration, XhsttInstance.EventResource... resources) {
+    return new XhsttInstance.Event(id, duration, List.of(resources));
+  }
+
+  private static XhsttInstance instance(
+      List<XhsttInstance.Event> events, XhsttConstraint... constraints) {
+    Map<String, XhsttInstance.Resource> resources = new LinkedHashMap<>();
+    Stream.of("C1:Class", "C2:Class", "T1:Teacher", "T2:Teacher", "G1:Room", "G2:Room", "P1:Room")
+        .map(s -> s.split(":"))
+        .forEach(s -> resources.put(s[0], new XhsttInstance.Resource(s[0], s[1])));
+    Map<String, XhsttInstance.Event> byId = new LinkedHashMap<>();
+    Map<String, List<String>> groups = new LinkedHashMap<>();
+    events.forEach(e -> {
+      byId.put(e.id(), e);
+      groups.put(e.id(), List.of(e.id()));
+    });
+    groups.put("both", ALL);
+    List<XhsttConstraint> all = new ArrayList<>(List.of(constraints));
+    all.add(CLASHES);
+    return new XhsttInstance(
+        "tiny",
+        List.of("Mon1", "Mon2", "Tue1", "Tue2"),
+        Map.of(
+            "Mon", List.of("Mon1", "Mon2"),
+            "Tue", List.of("Tue1", "Tue2"),
+            "firsts", List.of("Mon1", "Tue1")),
+        List.of("Mon", "Tue"),
+        resources,
+        byId,
+        groups,
+        all);
+  }
+
+  private static List<XhsttInstance.Event> plainEvents() {
+    return List.of(event("A", 2, pre("C1"), pre("T1")), event("B", 1, pre("C2"), pre("T1")));
+  }
+
+  @Test
+  void mapsTimesResourcesAndEventsWithoutDroppingExpressedConstraints() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                new XhsttConstraint.AssignTime(hard("time"), ALL),
+                new XhsttConstraint.SplitEvents(hard("split"), ALL, 1, 1, 1, 9),
+                unavailable(hard("off"), "T1", "Tue2"),
+                spread(hard("daily"), List.of("A"), "Mon", "Tue")));
+
+    Problem problem = imported.problem();
+    assertThat(problem.timeGrid().days()).containsExactly("Mon", "Tue");
+    assertThat(problem.timeGrid().periodCount()).isEqualTo(2);
+    assertThat(problem.teachers())
+        .extracting(Teacher::id, Teacher::unavailable)
+        .containsExactly(tuple("T1", Set.of(new Slot(1, 1))));
+    assertThat(problem.studentSets()).extracting(StudentGroup::id).containsExactly("C1", "C2");
+    assertThat(problem.lessons())
+        .extracting(Lesson::id, Lesson::teacherIds, Lesson::studentSetIds, Lesson::sessionLengths)
+        .containsExactly(
+            tuple("A", List.of("T1"), List.of("C1"), List.of(1, 1)),
+            tuple("B", List.of("T1"), List.of("C2"), List.of(1)));
+    assertThat(problem.weights()).isEqualTo(new SoftWeights(0, XhsttImport.SPREAD_WEIGHT, 0, 0));
+    assertThat(imported.dropped()).isEmpty();
+  }
+
+  @Test
+  void dropsAndCountsEveryConstraintTheModelCannotExpress() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                unavailable(hard("classOff"), "C1", "Tue2"),
+                unavailable(soft("lastHour"), "C2", "Mon2"),
+                unavailable(soft("teacherWish"), "T1", "Mon1"),
+                new XhsttConstraint.ClusterBusyTimes(
+                    soft("cluster"), List.of("T1", "T2"), List.of("Mon", "Tue"), 0, 1),
+                new XhsttConstraint.LimitBusyTimes(
+                    soft("limit"), List.of("T1"), List.of("Mon"), 0, 1),
+                spread(soft("softSpread"), List.of("A", "B"), "Mon", "Tue"),
+                new XhsttConstraint.SplitEvents(hard("doubles"), ALL, 2, 2, 1, 1)));
+
+    assertThat(imported.dropped())
+        .extracting(
+            XhsttImport.Dropped::constraint,
+            XhsttImport.Dropped::type,
+            XhsttImport.Dropped::required,
+            XhsttImport.Dropped::weight,
+            XhsttImport.Dropped::points)
+        .containsExactly(
+            tuple("classOff", "AvoidUnavailableTimesConstraint", true, 1, 1),
+            tuple("lastHour", "AvoidUnavailableTimesConstraint", false, 5, 1),
+            tuple("teacherWish", "AvoidUnavailableTimesConstraint", false, 5, 1),
+            tuple("cluster", "ClusterBusyTimesConstraint", false, 5, 2),
+            tuple("limit", "LimitBusyTimesConstraint", false, 5, 1),
+            tuple("softSpread", "SpreadEventsConstraint", false, 5, 2),
+            tuple("doubles", "SplitEventsConstraint", true, 1, 2));
+    assertThat(imported.problem().teachers().getFirst().unavailable()).isEmpty();
+    assertThat(imported.problem().weights()).isEqualTo(SoftWeights.NONE);
+  }
+
+  @Test
+  void mapsAHardSpreadToS2OnlyWhenItMeansTheSame() {
+    List<XhsttConstraint> inexact =
+        List.of(
+            spread(hard("twoEvents"), List.of("both"), "Mon", "Tue"),
+            spread(hard("someTimes"), List.of("A"), "Mon", "firsts"),
+            // A lasts two times and no daily limit covers it: S2 would add a penalty of its own.
+            spread(hard("uncovered"), List.of("B"), "Mon", "Tue"));
+
+    for (XhsttConstraint constraint : inexact) {
+      XhsttImport imported = XhsttImport.of(instance(plainEvents(), constraint));
+
+      assertThat(imported.dropped())
+          .extracting(XhsttImport.Dropped::constraint)
+          .containsExactly(constraint.header().id());
+      assertThat(imported.problem().weights().spread()).isZero();
+    }
+  }
+
+  private static List<XhsttInstance.Event> twoRoomEvents() {
+    return List.of(
+        event("A", 2, pre("C1"), pre("T1"), open("Pista"), open("Gym")),
+        event("B", 1, pre("C2"), pre("T2"), open("Pista"), open("Gym")));
+  }
+
+  private static XhsttConstraint[] roomConstraints() {
+    return new XhsttConstraint[] {
+      new XhsttConstraint.AssignResource(hard("gym"), ALL, "Gym"),
+      new XhsttConstraint.AssignResource(hard("pista"), ALL, "Pista"),
+      new XhsttConstraint.PreferResources(hard("gyms"), ALL, Set.of("G1", "G2"), "Gym"),
+      new XhsttConstraint.PreferResources(hard("pistas"), ALL, Set.of("P1"), "Pista"),
+      new XhsttConstraint.PreferResources(soft("first"), ALL, Set.of("G1"), "Gym"),
+      unavailable(hard("closed"), "P1", "Mon1")
+    };
+  }
+
+  @Test
+  void keepsTheRoomRoleWithFewerUnavailableTimesAndDropsTheOther() {
+    XhsttImport imported = XhsttImport.of(instance(twoRoomEvents(), roomConstraints()));
+
+    assertThat(imported.problem().rooms())
+        .extracting(Room::id, Room::type)
+        .containsExactly(tuple("G1", "Gym"), tuple("G2", "Gym"));
+    assertThat(imported.problem().lessons())
+        .extracting(Lesson::roomType)
+        .containsExactly(Optional.of("Gym"), Optional.of("Gym"));
+    assertThat(imported.dropped())
+        .extracting(XhsttImport.Dropped::constraint, XhsttImport.Dropped::points)
+        .containsExactly(tuple("pista", 2), tuple("pistas", 2), tuple("first", 2));
+  }
+
+  @Test
+  void holdsPreassignedRoomsSoThatNoOtherEventTakesThem() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                List.of(
+                    event("A", 1, pre("C1"), pre("T1"), pre("G2"), pre("P1")),
+                    event("B", 1, pre("C2"), pre("T2"), open("Gym"))),
+                new XhsttConstraint.PreferResources(hard("gyms"), ALL, Set.of("G1", "G2"), "Gym"),
+                unavailable(hard("closed"), "P1", "Mon1")));
+
+    Problem problem = imported.problem();
+    // P1 is only ever preassigned, so it clashes and closes as a Teacher does.
+    assertThat(problem.teachers())
+        .extracting(Teacher::id, Teacher::unavailable)
+        .contains(tuple("P1", Set.of(new Slot(0, 0))));
+    assertThat(problem.lesson("A").orElseThrow().teacherIds()).containsExactly("T1", "P1");
+    // G2 can also be assigned, so a placeholder Lesson takes a Gym room at the same time.
+    Lesson holder = problem.lesson("A~G2").orElseThrow();
+    assertThat(holder.roomType()).contains("Gym");
+    assertThat(problem.blocks())
+        .extracting(SimultaneousBlock::lessonIds)
+        .containsExactly(List.of("A", "A~G2"));
+  }
+
+  @Test
+  void scoresOurTimetableThroughTheEvaluator() {
+    XhsttInstance instance = instance(twoRoomEvents(), roomConstraints());
+    XhsttImport imported = XhsttImport.of(instance);
+    Timetable timetable =
+        new Timetable(
+            List.of(at("A", 0, 0, 1, "G1"), at("A", 1, 1, 0, "G1"), at("B", 0, 1, 0, "G2")));
+    assertThat(TimetableVerifier.verify(imported.problem(), timetable).violations()).isEmpty();
+
+    XhsttSolution solution = imported.solution(timetable);
+
+    assertThat(solution.events())
+        .containsExactly(
+            new XhsttSolution.SolutionEvent("A", 1, "Mon2", Map.of("Gym", "G1")),
+            new XhsttSolution.SolutionEvent("A", 1, "Tue1", Map.of("Gym", "G1")),
+            new XhsttSolution.SolutionEvent("B", 1, "Tue1", Map.of("Gym", "G2")));
+    assertThat(XhsttEvaluator.evaluate(instance, solution).infeasibility()).isEqualTo(3);
+
+    XhsttSolution completed = imported.assignDroppedRoles(solution);
+
+    // P1 is the only Pista: at Tue1 only one of the two sessions gets it.
+    assertThat(completed.events())
+        .extracting(e -> e.resources().get("Pista"))
+        .containsExactly("P1", "P1", null);
+    assertThat(XhsttEvaluator.evaluate(instance, completed).infeasibility()).isEqualTo(1);
+  }
+
+  @Test
+  void leavesTheDroppedRoleOpenWhileItsRoomIsUnavailable() {
+    XhsttInstance instance = instance(twoRoomEvents(), roomConstraints());
+    XhsttImport imported = XhsttImport.of(instance);
+    XhsttSolution solution =
+        imported.solution(
+            new Timetable(
+                List.of(at("A", 0, 0, 0, "G1"), at("A", 1, 1, 0, "G1"), at("B", 0, 1, 1, "G1"))));
+
+    XhsttSolution completed = imported.assignDroppedRoles(solution);
+
+    assertThat(completed.events())
+        .extracting(e -> e.resources().get("Pista"))
+        .containsExactly(null, "P1", "P1");
+  }
+
+  @Test
+  void rejectsShapesItCannotMapInsteadOfIgnoringThem() {
+    XhsttInstance overlapping =
+        instance(
+            List.of(
+                event("A", 1, pre("C1"), pre("T1"), open("Gym")),
+                event("B", 1, pre("C2"), pre("T2"), open("Pista"))),
+            new XhsttConstraint.PreferResources(hard("g"), ALL, Set.of("G1", "P1"), "Gym"),
+            new XhsttConstraint.PreferResources(hard("p"), ALL, Set.of("P1"), "Pista"));
+    XhsttInstance base = instance(plainEvents());
+    XhsttInstance clashing =
+        new XhsttInstance(
+            base.id(),
+            base.times(),
+            base.timeGroups(),
+            base.days(),
+            base.resources(),
+            base.events(),
+            base.eventGroups(),
+            List.of());
+
+    assertThatThrownBy(() -> XhsttImport.of(overlapping))
+        .isInstanceOf(XhsttFormatException.class)
+        .hasMessageContaining("Gym");
+    assertThatThrownBy(() -> XhsttImport.of(clashing))
+        .isInstanceOf(XhsttFormatException.class)
+        .hasMessageContaining("AvoidClashes");
+  }
+
+  private static Assignment at(String lesson, int index, int day, int period, String room) {
+    return new Assignment(new SessionId(lesson, index), new Slot(day, period), Optional.of(room));
+  }
+}

@@ -21,7 +21,7 @@ val nativeAccess = "--enable-native-access=ALL-UNNAMED"
 
 tasks.test {
   jvmArgs(nativeAccess)
-  useJUnitPlatform { excludeTags("benchmark", "xhstt") }
+  useJUnitPlatform { excludeTags("benchmark", "xhstt", "xhsttRun") }
 }
 
 // Third-party data whose site does not allow redistribution: downloaded and pinned, never committed.
@@ -75,6 +75,21 @@ tasks.register<Test>("benchmark") {
   classpath = sourceSets.test.get().runtimeClasspath
   jvmArgs(nativeAccess)
   useJUnitPlatform { includeTags("benchmark") }
+  testLogging.showStandardStreams = true
+  outputs.upToDateWhen { false }
+}
+
+tasks.register<Test>("xhsttRun") {
+  group = "verification"
+  description = "Solves XHSTT SpainSchool and prints its XHSTT cost (up to 60 s per solve)."
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  inputs.files(downloadXhstt)
+  systemProperty(
+      "xhstt.spainSchool",
+      layout.buildDirectory.file("xhstt/SpainSchool.xml").get().asFile.absolutePath)
+  jvmArgs(nativeAccess)
+  useJUnitPlatform { includeTags("xhsttRun") }
   testLogging.showStandardStreams = true
   outputs.upToDateWhen { false }
 }
