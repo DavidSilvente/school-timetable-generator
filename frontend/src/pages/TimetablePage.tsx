@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import {
   exportCsvPath,
   getProblem,
+  getTargets,
   getTimetable,
   moveSession,
   pinSession,
@@ -11,9 +12,10 @@ import {
   type ProblemDocument,
   type SessionRef,
   type SlotRef,
+  type Target,
   type Timetable,
 } from '../api';
-import { describeViolation } from '../conflicts';
+import { describeViolation, slotName } from '../conflicts';
 import { emptyHistory, record, redone, undone, type Position } from '../history';
 import { entities, placeSessions, sessionKey, type Card, type View } from '../timetable';
 import { errorText, useLoad } from '../useLoad';
@@ -53,6 +55,12 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
   const [chosen, setChosen] = useState<string>();
   // Overlapping moves would be sent from a stale history.
   const moving = useRef(false);
+  // The Session being moved by drag or keyboard, and where it can go.
+  const [lifted, setLifted] = useState<{ card: Card; cursor?: SlotRef; steered?: boolean }>();
+  const [targets, setTargets] = useState<Target[]>();
+  // A drop may come before the targets do.
+  const held = useRef<{ card: Card; targets: Promise<Target[]> }>(undefined);
+  const [announcement, setAnnouncement] = useState('');
 
   if (!data) return loadError ? <p role="alert">{loadError}</p> : <p role="status">Cargando…</p>;
 
@@ -86,7 +94,7 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
     }
   }
 
-  async function send(session: SessionRef, position: Position, onSuccess: () => void) {
+  async function send(session: SessionRef, position: Position, onSuccess: (updated: Timetable) => void) {
     if (moving.current) return;
     moving.current = true;
     setActionError(undefined);
@@ -94,19 +102,85 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
     try {
       const updated = await moveSession(timetableId, session, position);
       setData({ problem, timetable: updated });
-      onSuccess();
+      onSuccess(updated);
     } catch (error) {
       setActionError(errorText(error));
     }
     moving.current = false;
   }
 
-  function move({ lessonId, index, day, period, roomId }: Card, target: SlotRef) {
+  function move({ lessonId, index, day, period, roomId, subject }: Card, to: Position) {
     const session = { lessonId, index };
-    const to = { ...target, roomId };
-    void send(session, to, () => {
+    void send(session, to, (updated) => {
       setHistory((current) => record(current, { session, from: { day, period, roomId }, to }));
+      const conflicting = updated.report.violations.some((v) =>
+        v.sessions.some((s) => sessionKey(s) === sessionKey(session)),
+      );
+      const suffix = conflicting ? ', con conflicto' : '';
+      setAnnouncement(`${subject} movida a ${slotName(document, to)}${suffix}.`);
     });
+  }
+
+  function release() {
+    held.current = undefined;
+    setLifted(undefined);
+    setTargets(undefined);
+  }
+
+  function cancel() {
+    if (!held.current) return;
+    release();
+    setAnnouncement('Movimiento cancelado.');
+  }
+
+  function lift(card: Card, cursor?: SlotRef) {
+    const current = { card, targets: getTargets(timetableId, card) };
+    held.current = current;
+    setActionError(undefined);
+    setTargets(undefined);
+    setAnnouncement('');
+    if (cursor) setLifted({ card, cursor });
+    else {
+      // Deferred: Chrome cancels a drag whose source changes during dragstart.
+      setTimeout(() => {
+        if (held.current === current) setLifted({ card });
+      });
+    }
+    current.targets.then(
+      (list) => {
+        if (held.current === current) setTargets(list);
+      },
+      (error: unknown) => {
+        if (held.current === current) setActionError(errorText(error));
+      },
+    );
+  }
+
+  async function drop(target: SlotRef) {
+    const current = held.current;
+    if (!current) return;
+    const { card } = current;
+    const here = (slot: SlotRef) => slot.day === target.day && slot.period === target.period;
+    if (here(card)) {
+      cancel();
+      return;
+    }
+    release();
+    // Without targets the Session keeps its Room, as on an invalid cell.
+    const found = await current.targets.then(
+      (list) => list.find((t) => here(t) && t.valid),
+      () => undefined,
+    );
+    move(card, { ...target, roomId: found ? found.roomId : card.roomId });
+  }
+
+  function describeLifted({ card, cursor, steered }: { card: Card; cursor: SlotRef; steered?: boolean }) {
+    const where = slotName(document, cursor);
+    if (!steered) {
+      return `${card.subject} levantada en ${where}. Flechas para moverla, Intro para soltarla y Escape para cancelar.`;
+    }
+    const target = targets?.find((t) => t.day === cursor.day && t.period === cursor.period);
+    return target ? `${where}: casilla ${target.valid ? 'válida' : 'no válida'}.` : `${where}.`;
   }
 
   function undo() {
@@ -208,6 +282,9 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         <HistoryButtons canUndo={history.undo.length > 0} canRedo={history.redo.length > 0} onUndo={undo} onRedo={redo} />
       )}
       {actionError && <p role="alert">{actionError}</p>}
+      <p className="sr-only" aria-live="polite">
+        {lifted?.cursor ? describeLifted({ ...lifted, cursor: lifted.cursor }) : announcement}
+      </p>
       <TimetableGrid
         grid={document.grid}
         cards={cards}
@@ -217,7 +294,14 @@ export function TimetablePage({ timetableId }: { timetableId: string }) {
         highlighted={highlighted}
         showStudentSets={view !== 'group'}
         readOnly={version !== null}
-        onMove={move}
+        lifted={lifted}
+        targets={targets}
+        onLift={lift}
+        onSteer={(cursor) => {
+          setLifted((current) => current && { ...current, cursor, steered: true });
+        }}
+        onDrop={(target) => void drop(target)}
+        onCancel={cancel}
         onTogglePin={(card) => void togglePin(card)}
       />
       <div className="panels">

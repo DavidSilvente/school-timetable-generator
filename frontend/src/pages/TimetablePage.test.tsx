@@ -740,3 +740,135 @@ it('clears the highlight when regenerating', async () => {
   await userEvent.click(button('Regenerar'));
   cleared(row);
 });
+
+// Monday 1ª is where L1#0 is; Monday 2ª is free and Tuesday 1ª would break a Hard constraint.
+const targetsPath = 'GET /api/timetables/tt1/assignments/L1/0/targets';
+const targets = {
+  body: [
+    { day: 0, period: 0, valid: true, roomId: null },
+    { day: 0, period: 1, valid: true, roomId: 'LAB1' },
+    { day: 1, period: 0, valid: false, roomId: null },
+  ],
+};
+const marks = (cell: string) => [...screen.getByTestId(cell).classList].filter((c) => c !== 'cell');
+const announced = () => globalThis.document.querySelector('[aria-live="polite"]')?.textContent;
+const marked = () => globalThis.document.querySelectorAll('.cell.valid, .cell.invalid, .cell.cursor');
+
+it('marks valid and invalid cells while dragging', async () => {
+  const { fetch } = await openWithMoves({ [targetsPath]: targets });
+  const card = await at('Lunes 1ª');
+  expect(marked()).toHaveLength(0);
+
+  fireEvent.dragStart(card, { dataTransfer });
+
+  await waitFor(() => {
+    expect(marks('cell-0-1')).toEqual(['valid']);
+  });
+  expect(marks('cell-1-0')).toEqual(['invalid']);
+  expect(puts(fetch)).toEqual([]);
+
+  fireEvent.dragEnd(card);
+  expect(marked()).toHaveLength(0);
+});
+
+it('drops on a valid cell with the proposed room', async () => {
+  const { fetch } = await openWithMoves({ [targetsPath]: targets });
+  await dragMaths('Lunes 1ª', 'cell-0-1');
+  await at('Lunes 2ª');
+
+  expect(puts(fetch)).toEqual(['{"day":0,"period":1,"roomId":"LAB1"}']);
+  expect(marked()).toHaveLength(0);
+});
+
+it('drops on an invalid cell, moving the session and showing the conflict', async () => {
+  const conflicting: Timetable = { ...movedTo(1, 0).body, report: moved.report };
+  const { fetch } = await openWithMoves({ [targetsPath]: targets, [movePath]: { body: conflicting } });
+  fireEvent.dragStart(await at('Lunes 1ª'), { dataTransfer });
+  await waitFor(() => {
+    expect(marks('cell-1-0')).toEqual(['invalid']);
+  });
+  fireEvent.drop(screen.getByTestId('cell-1-0'));
+
+  await at('Martes 1ª, con conflicto');
+  expect(within(screen.getByRole('region', { name: 'Conflictos' })).getByRole('listitem')).toBeDefined();
+  expect(puts(fetch)).toEqual([tuesday1]);
+  expect(announced()).toBe('Matemáticas movida a Martes 1ª, con conflicto.');
+});
+
+it.each(['{Enter}', ' '])('picks up with "%s", moves with the arrows and drops with Enter', async (key) => {
+  const { fetch } = await openWithMoves({ [targetsPath]: targets });
+  (await at('Lunes 1ª')).focus();
+
+  await userEvent.keyboard(key);
+  expect(announced()).toBe(
+    'Matemáticas levantada en Lunes 1ª. Flechas para moverla, Intro para soltarla y Escape para cancelar.',
+  );
+  await waitFor(() => {
+    expect(marks('cell-0-1')).toEqual(['valid']);
+  });
+  expect(marks('cell-0-0')).toEqual(['valid', 'cursor']);
+
+  // The grid has no Day before the first one.
+  await userEvent.keyboard('{ArrowLeft}{ArrowRight}');
+  expect(marks('cell-1-0')).toEqual(['invalid', 'cursor']);
+  expect(announced()).toBe('Martes 1ª: casilla no válida.');
+  await userEvent.keyboard('{ArrowLeft}{ArrowDown}');
+  expect(marks('cell-0-1')).toEqual(['valid', 'cursor']);
+  expect(announced()).toBe('Lunes 2ª: casilla válida.');
+  await userEvent.keyboard('{ArrowUp}{ArrowDown}');
+  expect(puts(fetch)).toEqual([]);
+
+  await userEvent.keyboard('{Enter}');
+  await at('Lunes 2ª');
+  expect(puts(fetch)).toEqual(['{"day":0,"period":1,"roomId":"LAB1"}']);
+  expect(announced()).toBe('Matemáticas movida a Lunes 2ª.');
+  expect(marked()).toHaveLength(0);
+  expect(globalThis.document.activeElement).toBe(await at('Lunes 2ª'));
+});
+
+it('cancels a picked up session with Escape or by leaving it', async () => {
+  const { fetch } = await openWithMoves({ [targetsPath]: targets });
+  const card = await at('Lunes 1ª');
+  card.focus();
+
+  await userEvent.keyboard('{Enter}{ArrowDown}{Escape}');
+  expect(announced()).toBe('Movimiento cancelado.');
+  expect(marked()).toHaveLength(0);
+
+  await userEvent.keyboard('{Enter}{ArrowDown}');
+  await userEvent.tab();
+  expect(announced()).toBe('Movimiento cancelado.');
+  expect(marked()).toHaveLength(0);
+  expect(puts(fetch)).toEqual([]);
+});
+
+it('does not pick up a session with a mouse click', async () => {
+  await openWithMoves();
+  await userEvent.click(await at('Lunes 1ª'));
+  expect(marked()).toHaveLength(0);
+  expect(announced()).toBe('');
+});
+
+it.each([
+  ['pinned session', { 'GET /api/problems/p1': pinned }],
+  ['saved version', { 'GET /api/timetables/tt1': { body: { ...timetable, name: 'Borrador' } } }],
+])('does not pick up a %s', async (_, routes) => {
+  const { fetch } = await openWithMoves(routes);
+  (await at('Lunes 1ª')).focus();
+  await userEvent.keyboard('{Enter}{ArrowDown}{Enter}');
+
+  expect(marked()).toHaveLength(0);
+  expect(announced()).toBe('');
+  expect(fetch.mock.calls.some(([path]) => path.endsWith('/targets'))).toBe(false);
+});
+
+it('shows the detail when the targets cannot be loaded and still lets the session move', async () => {
+  const { fetch } = await openWithMoves({ [targetsPath]: { status: 500, body: { detail: 'Error interno.' } } });
+  (await at('Lunes 1ª')).focus();
+  await userEvent.keyboard('{Enter}');
+  expect((await screen.findByRole('alert')).textContent).toBe('Error interno.');
+
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  await at('Lunes 2ª');
+  expect(puts(fetch)).toEqual([monday2]);
+});

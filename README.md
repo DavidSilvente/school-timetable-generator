@@ -3,7 +3,7 @@
 Academic planning platform that generates, optimizes, edits and explains school
 timetables with a constraint solver (Google OR-Tools CP-SAT).
 
-Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API). A problem can be imported from JSON or from CSV files (FR-7). The score panel breaks the penalty down by constraint, entity and day, and highlights the sessions that cause each one (FR-11).
+Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, see where a session can be moved (FR-9), save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API). A problem can be imported from JSON or from CSV files (FR-7). The score panel breaks the penalty down by constraint, entity and day, and highlights the sessions that cause each one (FR-11).
 
 Limits: a request body to `/api` over 5 MB is rejected with `413`; at most 10 solves wait behind the running one, one more gets `429`; an ended solve is forgotten after 1 hour (its events and cancellation then answer `404`; stored timetables are kept).
 
@@ -21,7 +21,7 @@ docker compose down      # add -v to delete the data too
 1. Open <http://localhost:8080> and import [`samples/ies-pequeno.json`](samples/ies-pequeno.json), a synthetic school with 6 class groups and 10 teachers. The same school can be imported from the CSV files in [`samples/ies-pequeno-csv/`](samples/ies-pequeno-csv/) ([format](docs/csv-import.md)).
 2. Open the problem and press "Generar horario" (time limit 10 s by default).
 3. Browse the grid by Grupo, Profesor or Aula.
-4. Drag a Session to another cell: the conflicts and score panels are recomputed.
+4. Drag a Session to another cell: while dragging, the cells where it breaks no hard constraint are green and the rest red (a red cell still accepts the drop and shows the conflict), and the conflicts and score panels are recomputed. With the keyboard, Tab to a Session, pick it up with Enter or Space, move it with the arrows, drop it with Enter or cancel with Escape.
 
 ## Development
 
