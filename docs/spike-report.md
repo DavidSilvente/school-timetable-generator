@@ -110,6 +110,7 @@ The reference instance has 225 Lessons (an XHSTT "event" is a Lesson) and
   seeds. It matches the published size of XHSTT-ITC2011 Spanish, not its
   difficulty. A harder variant (heavier Teacher loads, more Blocks) would test
   criterion 1 better.
+  See [Harder reference instance](#harder-reference-instance).
 - Synthetic instances only; one machine; three seeds.
 - Multi-worker CP-SAT is not deterministic: a rerun gives other scores. Tests
   assert invariants through the Verifier, not exact values (ADR-0001).
@@ -140,6 +141,90 @@ load average 7.9 before and 16.3 after), soft score per limit, seeds 1 / 2 / 3:
   is solved to optimality within 15 s on all three seeds.
 - Every returned timetable passed the Verifier with `objective ==
   SoftScore.total()` (criterion 4).
+
+## Harder reference instance
+
+Run on 2026-12-30, on top of the warm-started solver; the engine was not tuned.
+`REFERENCE_HARD` is a fourth size in `SyntheticInstances`, next to
+`REFERENCE`, which stays the PRD §8 instance and the baseline comparable with
+the sections above. Same Time grid, 4 Rooms, 21 Class groups, 66 Teachers,
+soft weights and seeds; feasible by construction from a planted timetable
+(tested with the Verifier on seeds 0–9). The other sizes generate the same
+instances as before.
+
+| Measured, seeds 1–3 | Reference | Harder reference |
+|---|---|---|
+| Lessons | 225 | 253 |
+| Sessions | 394 | 500 |
+| Session periods | 439 | 549 |
+| Periods per Teacher, average (min–max) | 6.65 (6–7) | 8.32 (8–9), +25% |
+| Simultaneous blocks | 15 (7 Elective, 8 lab split) | 30 (20 Elective, 10 lab split) |
+| Double periods | 45 | 49 |
+| Start variables after H10 and H5 | 10,070–10,099 | 12,826–12,981 |
+| Room variables | 56 | 64 |
+
+The blocks do not double kind by kind: a split holds both labs for a Double
+period, and at most 15 Doubles fit in a week. 10 splits always fit wherever
+they land; the other blocks are Electives, and 15 one-period Lessons were
+removed to keep the load at +25%.
+
+### NFR-3 verdict
+
+**Met.** CP-SAT returned a feasible timetable for the harder instance within
+60 s in 9 of 9 solves (3 seeds × 3 runs), at the latest by the 15 s limit.
+The margin in quality is gone, though: no solve was proved optimal (the
+reference instance: 9 of 9 at 60 s), and the 60 s score stays far from 0.
+
+- First feasible, by smallest limit of the ladder: 1 s on seeds 1 and 3 (the
+  greedy timetable itself). On seed 2 the greedy baseline finds no timetable,
+  so there is no warm start: `UNKNOWN` at 1 s, feasible at 5 s in two runs
+  and only at 15 s in the other.
+- CP-SAT was never worse than greedy, and strictly better at 60 s on all
+  seeds in all runs.
+
+### Soft score over time
+
+Lower is better. A cell with three values gives runs 1 / 2 / 3; a single value
+was the same in all three; `none` is `UNKNOWN`.
+
+Reference:
+
+| Seed | Greedy | CP-SAT 1 s | 5 s | 15 s | 60 s |
+|---|---|---|---|---|---|
+| 1 | 85 | 85 | 85 / 76 / 45 | 21 / 36 / 0 | 0 |
+| 2 | 157 | 157 | 157 / 153 / 115 | 104 / 58 / 2 | 2 |
+| 3 | 114 | 114 | 114 / 95 / 79 | 84 / 37 / 14 | 0 |
+
+Harder reference:
+
+| Seed | Greedy | CP-SAT 1 s | 5 s | 15 s | 60 s |
+|---|---|---|---|---|---|
+| 1 | 323 | 323 | 323 / 312 / 297 | 296 / 244 / 226 | 192 / 159 / 130 |
+| 2 | none | none | none / 1531 / 1157 | 1032 / 578 / 617 | 579 / 378 / 333 |
+| 3 | 381 | 381 | 381 / 365 / 381 | 372 / 279 / 306 | 264 / 199 / 154 |
+
+The 60 s score of the harder instance varies a lot between runs of the same
+seed: seed 1 130–192, seed 2 333–579, seed 3 154–264. Multi-worker CP-SAT is
+not deterministic and the machine load differed between runs.
+
+### Load conditions
+
+Apple M4, 10 cores, macOS 27.2.1, Java 25.0.5.1. `./gradlew :engine:benchmark`
+three times in a row. **The machine was not idle:** other agents were running
+Gradle builds in sibling worktrees, so timings and scores are those of an
+oversubscribed machine, and are not directly comparable with the earlier runs
+in this report.
+
+| Run | Wall time | Load average in results.md, before / after | `uptime` 1 min, before / after |
+|---|---|---|---|
+| 1 | 8 min 45 s | 20.5 / 34.3 | 21.16 / 34.29 |
+| 2 | 8 min 2 s | 31.3 / 31.4 | 32.98 / 29.18 |
+| 3 | 7 min 24 s | 27.0 / 37.6 | 29.18 / 37.56 |
+
+All three runs passed the benchmark's criterion 4 assertion (every returned
+timetable feasible and `objective == SoftScore.total()`). Each run also covers
+the small and medium sizes; `engine/build/benchmark/results.md` holds the raw
+rows of the last run only.
 
 ## Raw results (spike)
 

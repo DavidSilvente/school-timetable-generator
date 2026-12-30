@@ -14,6 +14,7 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SyntheticInstancesTest {
 
@@ -107,5 +108,32 @@ class SyntheticInstancesTest {
         .doesNotContain(0);
     assertThat(weights.changes()).isPositive();
     assertThat(problem.reference()).isEmpty();
+  }
+
+  @Test
+  void hardReferenceKeepsTheShapeOfTheReference() {
+    Problem problem = SyntheticInstances.generate(Size.REFERENCE_HARD, 1).problem();
+
+    assertThat(problem.timeGrid().dayCount() * problem.timeGrid().periodCount()).isEqualTo(35);
+    assertThat(problem.teachers()).hasSize(66);
+    assertThat(problem.rooms()).hasSize(4);
+    assertThat(problem.studentSets()).filteredOn(StudentGroup::isClassGroup).hasSize(21);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {1, 2, 3})
+  void hardReferenceHasHeavierTeacherLoadsAndTwiceTheBlocks(long seed) {
+    Problem reference = SyntheticInstances.generate(Size.REFERENCE, seed).problem();
+    Problem hard = SyntheticInstances.generate(Size.REFERENCE_HARD, seed).problem();
+
+    assertThat(averageTeacherLoad(hard) / averageTeacherLoad(reference)).isBetween(1.23, 1.27);
+    assertThat(hard.blocks()).hasSize(2 * reference.blocks().size());
+  }
+
+  private static double averageTeacherLoad(Problem problem) {
+    return problem.sessions().stream()
+            .mapToInt(s -> s.length() * s.lesson().teacherIds().size())
+            .sum()
+        / (double) problem.teachers().size();
   }
 }

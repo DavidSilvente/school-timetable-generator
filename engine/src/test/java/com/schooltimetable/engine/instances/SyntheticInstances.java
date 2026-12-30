@@ -45,16 +45,24 @@ public final class SyntheticInstances {
       List.of("Lengua", "Matemáticas", "Inglés", "Geografía e Historia", "Ciencias", "Música");
 
   /**
-   * Besides the plain Lessons counted here by Session lengths, every level has one Elective of
-   * three Lessons [1,1,1], and every split is a lab Split group of two Lessons [2].
+   * Besides the plain Lessons counted here by Session lengths, every Elective is a block of three
+   * Lessons [1,1,1], spread over the levels, and every split is a lab Split group of two Lessons
+   * [2].
    */
   public enum Size {
-    SMALL(10, 2, 3, 6, 3, 6, 12, 12, 12),
-    MEDIUM(30, 4, 6, 12, 6, 12, 24, 26, 26),
-    REFERENCE(66, 7, 8, 16, 8, 21, 30, 46, 67);
+    SMALL(10, 2, 2, 3, 6, 3, 6, 12, 12, 12),
+    MEDIUM(30, 4, 4, 6, 12, 6, 12, 24, 26, 26),
+    REFERENCE(66, 7, 7, 8, 16, 8, 21, 30, 46, 67),
+    /**
+     * REFERENCE with twice the blocks and about 25% more periods per Teacher. The two labs hold 10
+     * split Doubles wherever they land (every Day keeps room for two), so the extra blocks are
+     * mostly Electives.
+     */
+    REFERENCE_HARD(66, 7, 20, 10, 16, 8, 21, 30, 46, 52);
 
     private final int teachers;
     private final int levels;
+    private final int electives;
     private final int splits;
     private final int gymSingles;
     private final int computerDoubles;
@@ -66,6 +74,7 @@ public final class SyntheticInstances {
     Size(
         int teachers,
         int levels,
+        int electives,
         int splits,
         int gymSingles,
         int computerDoubles,
@@ -75,6 +84,7 @@ public final class SyntheticInstances {
         int oneSingle) {
       this.teachers = teachers;
       this.levels = levels;
+      this.electives = electives;
       this.splits = splits;
       this.gymSingles = gymSingles;
       this.computerDoubles = computerDoubles;
@@ -177,19 +187,24 @@ public final class SyntheticInstances {
     }
     int[] load = new int[groupCount];
 
-    for (int level = 0; level < size.levels; level++) {
+    for (int elective = 0; elective < size.electives; elective++) {
+      int level = elective % size.levels;
+      int round = elective / size.levels;
+      // Each Elective of a level is its own Division.
+      String division = round == 0 ? "optativa" : "optativa " + (round + 1);
       List<Integer> members = new ArrayList<>();
       for (int g = 0; g < GROUPS_PER_LEVEL; g++) {
         members.add(level * GROUPS_PER_LEVEL + g);
         load[level * GROUPS_PER_LEVEL + g] += 3;
       }
       List<Draft> options = new ArrayList<>();
-      for (int option = 1; option <= ELECTIVE_OPTIONS; option++) {
+      for (int i = 1; i <= ELECTIVE_OPTIONS; i++) {
+        int option = round * ELECTIVE_OPTIONS + i;
         List<String> sets = new ArrayList<>();
         for (int g : members) {
           String id = groups.get(g) + "-opt" + option;
           int students = studentSets.get(g).size() / ELECTIVE_OPTIONS;
-          studentSets.add(StudentGroup.subgroup(id, students, groups.get(g), "optativa"));
+          studentSets.add(StudentGroup.subgroup(id, students, groups.get(g), division));
           sets.add(id);
         }
         options.add(draft("Optativa " + option, sets, Optional.empty()));
