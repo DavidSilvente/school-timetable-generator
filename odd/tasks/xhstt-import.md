@@ -25,7 +25,7 @@ Non-goals (phase 1): new model constraints (phase 2), importing XHSTT through th
 - T1b L5 review follow-ups (timeout, preassigned-role test, evaluation work bound for all 9 constraint types, S5 regression tests). Route: worker. Commit: `fix(engine): bound XHSTT evaluation work and download time` ✓ (RED SpreadEvents 1/30, role branch 1/15 with branch removed, other 8 types 8/23; GREEN; `./gradlew check` and `xhsttTest` BUILD SUCCESSFUL)
 - T2b L9 review follow-ups. Route: worker. Commit: `refactor(engine): pin the SpainSchool mapping and clarify XhsttImport` ✓ (RED partial-room case 1/9; GREEN; `check`, `xhsttTest`, `xhsttRun` BUILD SUCCESSFUL, same 19 dropped and 33 → 1)
 - T2 S7–S9 mapping, run, report, PRD/docs. Route: worker. Commit: `feat(engine): solve the XHSTT SpainSchool hard subset` ✓ (RED XhsttImportTest 8/8; GREEN; `./gradlew check`, `xhsttRun`, `xhsttTest` BUILD SUCCESSFUL)
-- T3 L10 bound solution loading (the L6–L7 known limit). Branch `fix/xhstt-bound-solution-loading`, worktree `.worktrees/xhstt-solution-bound`. Route: worker. Risk: item 2 (untrusted XML). Commit: pending (RED `XhsttEvaluatorTest` 3/18: OutOfMemoryError and two missing exceptions; GREEN 18/18, `./gradlew check` and `:engine:xhsttTest` BUILD SUCCESSFUL, 5 costs unchanged)
+- T3 L10 bound solution loading (the L6–L7 known limit). Branch `fix/xhstt-bound-solution-loading`, worktree `.worktrees/xhstt-solution-bound`. Route: worker. Risk: item 2 (untrusted XML). Commit: `fix(engine): bound the work of loading an XHSTT solution` ✓ (independent verify: no bypass; native review approved; RED `XhsttEvaluatorTest` 3/18: OutOfMemoryError and two missing exceptions; GREEN 18/18, `./gradlew check` and `:engine:xhsttTest` BUILD SUCCESSFUL, 5 costs unchanged)
 
 ## Log
 
