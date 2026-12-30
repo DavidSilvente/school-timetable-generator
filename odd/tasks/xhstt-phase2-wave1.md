@@ -20,9 +20,10 @@ Non-goals: web app, CSV import, UI, other XHSTT constraints (SpreadEvents, Clust
 ## Tasks
 
 - T1 S3–S5, S7 model, formalization, verifier, CP-SAT, XhsttImport, XhsttRunTest. Route: worker. Risk: item 3 (shared S3 code also used by teachers, web and CSV). Commit: `feat(engine): weigh Undesired slots per set and give them to Class groups` ✓ (RED `:engine:test` 8/339 failed: verifier 2, CP-SAT 2, greedy 1, XhsttImport 2, Problem validation 1; GREEN 339 run, 0 failed, 1 skipped; `./gradlew check`, `xhsttTest` 6/6, `xhsttRun` BUILD SUCCESSFUL; `last-hour` 0, infeasibility 33 without post-solve, 3–8 with it, so the `<= 1` pin became `< 33`)
-- T2 S6 timed `xhsttRun` and docs/xhstt.md. Route: parent, when no other build runs. Commit: pending
+- T2 S6 timed `xhsttRun` and docs/xhstt.md. Route: parent ran `xhsttRun`, worker wrote the page. Commit: `docs(xhstt): measure SpainSchool with weighted class Undesired slots` ✓ (CP-SAT `OPTIMAL` in 5.7 / 4.3 / 4.3 s; XHSTT 33 / 4928, 4705, 4888 without post-solve, 7, 4, 3 with it; `last-hour` 0; docs only, `./gradlew check` BUILD SUCCESSFUL)
 
 ## Log
 
 - L1 User request verbatim: S1, plus "Antes de lanzar, preguntame juntas las decisiones de producto abiertas. Como mínimo, cómo ponderar las restricciones blandas en el frente 1: hoy hay un peso fijo por cada S1–S4 y XHSTT usa un peso por restricción (1/3/5/10/100). Los benchmarks y xhsttRun miden tiempos: correlos cuando no haya otros builds en paralelo y anotá la carga de la máquina. Avisame de cada frente en cuanto esté listo para PR, sin esperar a los demás."
 - L2 Decisions: S2.
+- L3 T2 measurement (2026-12-30, Apple M4, 10 cores, macOS 27.2.1, limit 60 s, no other build or test alongside; 1-min load 2.00 before the first CP-SAT solve, 5/15-min 10.54 / 13.23 from earlier load tests): greedy `UNKNOWN`; CP-SAT `OPTIMAL`, our score 0, objective 4928 / 4705 / 4888 (phase 1 13539–13632; FET 5966; best 335), infeasibility 33 without post-solve and 7 / 4 / 3 with it (phase 1: 1; FET 3). Per run: `links` 2700 / 2300 / 2500, `100_3` 780 / 910 / 930, ClusterBusyTimes 900, `last-hour` 0.
