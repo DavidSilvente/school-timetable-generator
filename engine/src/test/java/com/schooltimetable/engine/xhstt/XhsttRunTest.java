@@ -123,7 +123,7 @@ class XhsttRunTest {
   }
 
   /** Each Teacher limit term of our score is the XHSTT cost of the constraint it maps. */
-  private static void assertLimitCosts(XhsttInstance instance, XhsttCost cost, SoftScore score) {
+  static void assertLimitCosts(XhsttInstance instance, XhsttCost cost, SoftScore score) {
     int mapped = 0;
     for (XhsttConstraint constraint : instance.constraints()) {
       SoftConstraint term;

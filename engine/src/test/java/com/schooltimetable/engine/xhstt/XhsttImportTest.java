@@ -299,6 +299,43 @@ class XhsttImportTest {
   }
 
   @Test
+  void mapsARequiredMaximumOfDaysToAHardLimitWhateverItsWeight() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(), maxDays(new XhsttConstraint.Header("cluster", true, 100), 1, "T1")));
+
+    assertThat(imported.problem().teacher("T1").orElseThrow().limits())
+        .containsExactly(TeacherLimit.hard(TeacherLimit.Kind.DAYS, 1));
+    assertThat(imported.dropped()).isEmpty();
+  }
+
+  @Test
+  void dropsABusyTimeLimitThatRepeatsATimeGroup() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                new XhsttConstraint.ClusterBusyTimes(
+                    soft("twice"), List.of("T1"), List.of("Mon", "Tue", "Tue"), 0, 1)));
+
+    assertThat(imported.dropped())
+        .extracting(XhsttImport.Dropped::constraint, XhsttImport.Dropped::points)
+        .containsExactly(tuple("twice", 1));
+    assertThat(imported.problem().teacher("T1").orElseThrow().limits()).isEmpty();
+  }
+
+  @Test
+  void neitherMapsNorDropsARequiredLimitOfWeightZero() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(plainEvents(), maxDays(new XhsttConstraint.Header("free", true, 0), 0, "T1")));
+
+    assertThat(imported.problem().teacher("T1").orElseThrow().limits()).isEmpty();
+    assertThat(imported.dropped()).isEmpty();
+  }
+
+  @Test
   void scoresEachBusyTimeLimitAsTheEvaluatorDoes() {
     XhsttInstance instance =
         instance(

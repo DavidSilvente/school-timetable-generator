@@ -2,10 +2,17 @@ package com.schooltimetable.engine.xhstt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.schooltimetable.engine.model.Assignment;
+import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.verifier.TimetableVerifier;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,6 +49,42 @@ class XhsttSpainSchoolTest {
             durations -> assertThat(durations.stream().mapToInt(d -> d).sum()).isEqualTo(439));
     assertThat(instance.constraints()).hasSize(79);
     assertThat(instance.constraints()).filteredOn(c -> c.header().required()).hasSize(62);
+  }
+
+  /** A random timetable with a crowded Monday, as a solved one costs 0 on these constraints. */
+  @Test
+  void scoresEachTeacherLimitOfAPerturbedTimetableAsTheEvaluatorDoes() {
+    XhsttInstance instance = archive.instances().getFirst();
+    XhsttImport imported = XhsttImport.of(instance);
+    Random random = new Random(1);
+    int periods = imported.problem().timeGrid().periodCount();
+    Timetable timetable =
+        new Timetable(
+            imported.problem().sessions().stream()
+                .map(session ->
+                    new Assignment(
+                        session.id(),
+                        new Slot(
+                            random.nextInt(3) == 0
+                                ? 0
+                                : random.nextInt(imported.problem().timeGrid().dayCount()),
+                            random.nextInt(periods - session.length() + 1)),
+                        Optional.empty()))
+                .toList());
+
+    XhsttCost cost = XhsttEvaluator.evaluate(instance, imported.solution(timetable));
+
+    for (String type : List.of("ClusterBusyTimesConstraint", "LimitBusyTimesConstraint")) {
+      assertThat(
+              cost.constraints().stream()
+                  .filter(c -> c.type().equals(type))
+                  .mapToLong(XhsttCost.ConstraintCost::cost)
+                  .sum())
+          .as(type)
+          .isPositive();
+    }
+    XhsttRunTest.assertLimitCosts(
+        instance, cost, TimetableVerifier.verify(imported.problem(), timetable).softScore());
   }
 
   @ParameterizedTest(name = "{0}: {1} / {2}")
