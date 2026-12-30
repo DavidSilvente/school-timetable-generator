@@ -3,7 +3,17 @@
 Academic planning platform that generates, optimizes, edits and explains school
 timetables with a constraint solver (Google OR-Tools CP-SAT).
 
-Status: **walking skeleton**. Engine plus a web app: import a problem, generate a timetable, view and move sessions, see conflicts, see where a session can be moved (FR-9), save named versions and export a timetable to CSV. Solving reports the best penalty found so far over SSE and can be cancelled, keeping that timetable (FR-6, API). A problem can be imported from JSON or from CSV files (FR-7). The score panel breaks the penalty down by constraint, entity and day, and highlights the sessions that cause each one (FR-11).
+Status: **v1 features complete** (PRD FR-1 to FR-13). Engine plus a web app:
+
+- Import a problem from JSON or CSV files; invalid documents are rejected with Spanish messages naming the entity (FR-7).
+- Pre-validate it and, when it has no timetable, explain why (FR-3, FR-4).
+- Generate a timetable; solving reports the best penalty found so far over SSE and can be stopped, keeping that timetable (FR-1, FR-6).
+- View it by group, teacher or room (FR-8); move sessions by dragging or with the keyboard, with valid cells shown in green and invalid ones in red, and see the resulting conflicts (FR-9); undo and redo moves (FR-13).
+- Inspect the score broken down by constraint, entity and day, with the sessions behind each penalty (FR-11).
+- Pin sessions and regenerate with minimal changes (FR-5, FR-10).
+- Save named versions and export a timetable to CSV (FR-12).
+
+Every solution is checked by an independent verifier (FR-2). The benchmark report is [`docs/spike-report.md`](docs/spike-report.md), and the PRD demo runs end to end in CI ([End-to-end test](#end-to-end-test)).
 
 Limits: a request body to `/api` over 5 MB is rejected with `413`; at most 10 solves wait behind the running one, one more gets `429`; an ended solve is forgotten after 1 hour (its events and cancellation then answer `404`; stored timetables are kept).
 
@@ -22,6 +32,9 @@ docker compose down      # add -v to delete the data too
 2. Open the problem and press "Generar horario" (time limit 10 s by default).
 3. Browse the grid by Grupo, Profesor or Aula.
 4. Drag a Session to another cell: while dragging, the cells where it breaks no hard constraint are green and the rest red (a red cell still accepts the drop and shows the conflict), and the conflicts and score panels are recomputed. With the keyboard, Tab to a Session, pick it up with Enter or Space, move it with the arrows, drop it with Enter or cancel with Escape.
+5. Check the "Puntuación" panel: the penalty per constraint, and the sessions that cause each one.
+6. Pin a Session with "Fijar" and press "Regenerar": pinned Sessions stay where they are and the rest changes as little as possible.
+7. Undo or redo moves with "Deshacer" and "Rehacer", save the timetable with "Guardar versión" and download it with "Exportar CSV".
 
 ## Development
 
