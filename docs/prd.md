@@ -149,8 +149,10 @@ iterations will be tested against.
 - Multi-period calendars (FP/FCT).
 - Reusable templates.
 - Room travel minimization and daily load balancing as soft constraints.
-- Maximum periods per day per teacher.
-- Parsing XHSTT files or comparing with published XHSTT results.
+
+Planned, not yet in the model (XHSTT phase 2, [docs/xhstt.md](xhstt.md)):
+
+- Maximum periods per day per teacher, as a weighted soft constraint.
 
 ## 7. Non-functional requirements
 
@@ -168,8 +170,9 @@ iterations will be tested against.
   over time versus a greedy baseline, on synthetic instances of three sizes.
   The **reference instance** is a synthetic instance modeled on the size and
   structure of the Spanish XHSTT-ITC2011 instance (35 periods, 66 teachers,
-  4 rooms, 21 groups, ~225 events). It is an own benchmark: results are not
-  compared with published XHSTT results.
+  4 rooms, 21 groups, ~225 events). It is an own benchmark. Separately, the
+  XHSTT SpainSchool instance itself is imported and its XHSTT cost compared
+  with published results ([docs/xhstt.md](xhstt.md)).
 - A demo flow: import → generate → inspect score → move a session → see the
   conflict → pin → regenerate with minimal changes → export.
 
@@ -187,3 +190,12 @@ iterations will be tested against.
 - D2 (2026-12-29). The reference instance is synthetic, modeled on the Spanish
   XHSTT-ITC2011 instance; no XHSTT parser (§8).
 - D3 (2026-12-29). Maximum periods per day per teacher is out of v1 (§6).
+- D2 follow-up (2026-12-30). XHSTT SpainSchool is imported and scored, which
+  replaces "no XHSTT parser". Chosen scope: "Fase 1 y decidir después
+  (Recomendado)" — "Import + subconjunto duro + evaluador de coste XHSTT; con
+  los números reales decidimos qué extensiones valen la pena." Comparison:
+  "Sí, con evaluador propio (Recomendado)" — "Calcula el coste XHSTT de nuestro
+  horario en local; cambia la frase de la PRD «results are not compared»."
+- D3 follow-up (2026-12-30). Maximum periods per day per teacher is planned for
+  phase 2: "Sí, como blanda con peso (Recomendado)" — "Como en XHSTT: el exceso
+  penaliza. Entra en la fase 2 y actualiza PRD §6 y D3."

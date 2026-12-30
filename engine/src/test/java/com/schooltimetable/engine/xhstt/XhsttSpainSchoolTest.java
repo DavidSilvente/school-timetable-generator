@@ -1,0 +1,76 @@
+package com.schooltimetable.engine.xhstt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** Against the published instance and its solutions; {@code ./gradlew :engine:xhsttTest}. */
+@Tag("xhstt")
+class XhsttSpainSchoolTest {
+
+  private static XhsttArchive archive;
+
+  @BeforeAll
+  static void read() throws IOException {
+    try (InputStream in = Files.newInputStream(Path.of(System.getProperty("xhstt.spainSchool")))) {
+      archive = XhsttReader.read(in);
+    }
+  }
+
+  @Test
+  void readsTheWholeInstance() {
+    XhsttInstance instance = archive.instances().getFirst();
+
+    assertThat(instance.times()).hasSize(35);
+    assertThat(instance.days()).hasSize(5);
+    assertThat(instance.resources().values())
+        .extracting(XhsttInstance.Resource::type)
+        .filteredOn("Teacher"::equals)
+        .hasSize(66);
+    assertThat(instance.events()).hasSize(225);
+    assertThat(instance.events().values())
+        .extracting(XhsttInstance.Event::duration)
+        .satisfies(
+            durations -> assertThat(durations.stream().mapToInt(d -> d).sum()).isEqualTo(439));
+    assertThat(instance.constraints()).hasSize(79);
+    assertThat(instance.constraints()).filteredOn(c -> c.header().required()).hasSize(62);
+  }
+
+  @ParameterizedTest(name = "{0}: {1} / {2}")
+  @CsvSource({
+    "FET5.16.0_2012-03-09,                 3, 5966",
+    "LectioIntegerProgramming,             0,  357",
+    "LectioIntegerProgramming_2014-08-27,  0,  336",
+    "LectioIntegerProgramming_2016-01-04,  0,  335",
+    "Dudek Timetables 2026,                0,  335",
+  })
+  void reproducesThePublishedCost(String group, long infeasibility, long objective) {
+    XhsttSolution solution =
+        archive.solutionGroups().stream()
+            .filter(g -> g.id().equals(group))
+            .findFirst()
+            .orElseThrow()
+            .solutions()
+            .getFirst();
+
+    XhsttCost cost = XhsttEvaluator.evaluate(archive.instances().getFirst(), solution);
+
+    System.out.printf("%s: %d / %d%n", group, cost.infeasibility(), cost.objective());
+    cost.constraints().stream()
+        .filter(c -> c.cost() > 0)
+        .forEach(c ->
+            System.out.printf(
+                "  %-4s %-32s %-40s deviation %d cost %d%n",
+                c.required() ? "hard" : "soft", c.type(), c.id(), c.deviation(), c.cost()));
+    assertThat(cost.infeasibility()).isEqualTo(infeasibility);
+    assertThat(cost.objective()).isEqualTo(objective);
+  }
+}
