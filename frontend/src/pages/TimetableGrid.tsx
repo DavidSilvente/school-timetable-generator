@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { Grid, SessionRef, SlotRef } from '../api';
+import type { KeyboardEvent } from 'react';
+import type { Grid, SlotRef, Target } from '../api';
 import { gridRows, sessionKey, type Card } from '../timetable';
 
 interface Props {
@@ -11,7 +11,13 @@ interface Props {
   highlighted: Set<string>;
   showStudentSets: boolean;
   readOnly: boolean;
-  onMove: (card: Card, target: SlotRef) => void;
+  /** The Session being moved; only a keyboard move has a cursor. */
+  lifted: { card: Card; cursor?: SlotRef } | undefined;
+  targets: Target[] | undefined;
+  onLift: (card: Card, cursor?: SlotRef) => void;
+  onSteer: (cursor: SlotRef) => void;
+  onDrop: (target: SlotRef) => void;
+  onCancel: () => void;
   onTogglePin: (card: Card) => void;
 }
 
@@ -24,30 +30,51 @@ export function TimetableGrid({
   highlighted,
   showStudentSets,
   readOnly,
-  onMove,
+  lifted,
+  targets,
+  onLift,
+  onSteer,
+  onDrop,
+  onCancel,
   onTogglePin,
 }: Props) {
-  const dragged = useRef<SessionRef>(undefined);
-  const [dragging, setDragging] = useState(false);
+  const cursor = lifted?.cursor;
   const rows = gridRows(grid);
   // CSS grid lines: column 1 holds the Period labels and row 1 the Day names.
   const columns = lanes.map((_, day) => 2 + lanes.slice(0, day).reduce((sum, n) => sum + n, 0));
 
-  function endDrag() {
-    dragged.current = undefined;
-    setDragging(false);
+  function cellClass(day: number, period: number) {
+    const here = (slot: SlotRef) => slot.day === day && slot.period === period;
+    const target = targets?.find(here);
+    return ['cell', target && (target.valid ? 'valid' : 'invalid'), cursor && here(cursor) && 'cursor']
+      .filter(Boolean)
+      .join(' ');
   }
 
-  function drop(target: SlotRef) {
-    const session = dragged.current;
-    const card = session && cards.find((c) => sessionKey(c) === sessionKey(session));
-    endDrag();
-    if (card && (card.day !== target.day || card.period !== target.period)) onMove(card, target);
+  function steer(event: KeyboardEvent, { day, period }: SlotRef) {
+    if (event.key === 'Escape') {
+      onCancel();
+      return;
+    }
+    const step = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }[event.key];
+    if (!step) return;
+    // The arrows move the Session, not the page.
+    event.preventDefault();
+    const [days = 0, periods = 0] = step;
+    onSteer({
+      day: Math.max(0, Math.min(day + days, grid.days.length - 1)),
+      period: Math.max(0, Math.min(period + periods, grid.periods.length - 1)),
+    });
   }
 
   return (
     <div
-      className={dragging ? 'grid dragging' : 'grid'}
+      className={['grid', lifted && 'lifting', lifted && !cursor && 'dragging'].filter(Boolean).join(' ')}
       style={{
         gridTemplateRows: ['2rem', ...rows.map((row) => (row.kind === 'break' ? '1.75rem' : 'minmax(4.5rem, auto)'))].join(' '),
         gridTemplateColumns: `5rem ${lanes.map((n) => `repeat(${n}, minmax(${9 / n}rem, 1fr))`).join(' ')}`,
@@ -71,7 +98,7 @@ export function TimetableGrid({
             ...grid.days.map((_, day) => (
               <div
                 key={`${r}-${day}`}
-                className="cell"
+                className={cellClass(day, row.period)}
                 data-testid={`cell-${day}-${row.period}`}
                 style={{ gridRow: r + 2, gridColumn: `${columns[day]} / span ${lanes[day]}` }}
                 onDragOver={(event) => {
@@ -79,7 +106,7 @@ export function TimetableGrid({
                 }}
                 onDrop={(event) => {
                   event.preventDefault();
-                  drop({ day, period: row.period });
+                  onDrop({ day, period: row.period });
                 }}
               />
             )),
@@ -90,6 +117,8 @@ export function TimetableGrid({
         const conflict = conflicts.has(sessionKey(card));
         const isPinned = pinned.has(sessionKey(card));
         const pinAction = isPinned ? 'Soltar' : 'Fijar';
+        const movable = !readOnly && !isPinned;
+        const isLifted = lifted !== undefined && sessionKey(lifted.card) === sessionKey(card);
         const when = `${grid.days[card.day] ?? ''} ${grid.periods[card.period]?.label ?? ''}`;
         const studentSets = showStudentSets ? card.studentSets.join(', ') : null;
         const label = [
@@ -104,7 +133,7 @@ export function TimetableGrid({
         return (
           <div
             key={sessionKey(card)}
-            className="slot"
+            className={isLifted ? 'slot lifted' : 'slot'}
             style={{
               gridRow: `${card.row + 2} / span ${card.rowSpan}`,
               gridColumn: `${(columns[card.day] ?? 2) + card.lane} / span ${card.span}`,
@@ -121,17 +150,25 @@ export function TimetableGrid({
                 .filter(Boolean)
                 .join(' ')}
               aria-label={label.filter(Boolean).join(', ')}
-              draggable={!readOnly && !isPinned}
+              draggable={movable}
               onDragStart={(event) => {
                 // Firefox does not start a drag without data.
                 event.dataTransfer.setData('text/plain', sessionKey(card));
-                dragged.current = card;
-                // Deferred: Chrome cancels a drag whose source changes during dragstart.
-                setTimeout(() => {
-                  setDragging(dragged.current !== undefined);
-                });
+                onLift(card);
               }}
-              onDragEnd={endDrag}
+              onDragEnd={onCancel}
+              onClick={(event) => {
+                // Detail 0 is Enter, Space or assistive technology, never the mouse.
+                if (!movable || event.detail !== 0) return;
+                if (isLifted && cursor) onDrop(cursor);
+                else onLift(card, { day: card.day, period: card.period });
+              }}
+              onKeyDown={(event) => {
+                if (isLifted && cursor) steer(event, cursor);
+              }}
+              onBlur={() => {
+                if (isLifted && cursor) onCancel();
+              }}
             >
               <strong>{card.subject}</strong>
               {studentSets && <span>{studentSets}</span>}

@@ -251,6 +251,54 @@ class TimetableApiTest extends ApiTest {
         "horario");
   }
 
+  @Test
+  void theTargetsOfASessionSayWhereItCanGoAndInWhichRoom() throws Exception {
+    String path = "/api/timetables/" + solvedTimetable(importProblem(CSV_PROBLEM));
+    put(path + "/assignments/L1/0", "{\"day\": 0, \"period\": 0, \"roomId\": \"NOPE\"}");
+    // The other Sessions of these Teachers and Class groups stay on Monday.
+    put(path + "/assignments/L2/0", "{\"day\": 0, \"period\": 0}");
+    put(path + "/assignments/L2/1", "{\"day\": 0, \"period\": 2}");
+    String before = get(path).body();
+
+    HttpResponse<String> response = get(path + "/assignments/L1/0/targets");
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    JsonNode targets = tree(response);
+    assertThat(targets.size()).isEqualTo(6);
+    assertThat(targets.get(0).propertyNames()).containsExactly("day", "period", "valid", "roomId");
+    assertThat(targets.get(4))
+        .isEqualTo(
+            JSON.readTree("{\"day\": 1, \"period\": 1, \"valid\": true, \"roomId\": \"LAB1\"}"));
+    // A Double cannot start in the last Period.
+    assertThat(targets.get(5))
+        .isEqualTo(
+            JSON.readTree("{\"day\": 1, \"period\": 2, \"valid\": false, \"roomId\": null}"));
+    assertThat(get(path).body()).isEqualTo(before);
+  }
+
+  @Test
+  void onlyThePinnedSlotOfAPinnedSessionIsATarget() throws Exception {
+    String problemId = importProblem();
+    String id = solvedTimetable(problemId);
+    put("/api/problems/" + problemId + "/pins/L2/0", "{\"day\": 0, \"period\": 1}");
+
+    JsonNode targets = tree(get("/api/timetables/" + id + "/assignments/L2/0/targets"));
+
+    assertThat(targets.valueStream().filter(t -> t.get("valid").asBoolean()).toList())
+        .allMatch(t -> t.get("day").asInt() == 0 && t.get("period").asInt() == 1);
+  }
+
+  @Test
+  void theTargetsOfAnUnknownTimetableOrSessionAreNotFound() throws Exception {
+    String path = "/api/timetables/" + solvedTimetable(importProblem()) + "/assignments/";
+
+    assertNotFound(
+        get("/api/timetables/" + UUID.randomUUID() + "/assignments/L1/0/targets"),
+        "No existe el horario");
+    assertNotFound(get(path + "L9/0/targets"), "No existe la sesión L9#0.");
+    assertNotFound(get(path + "L1/1/targets"), "No existe la sesión L1#1.");
+  }
+
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',

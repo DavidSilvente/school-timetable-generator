@@ -59,6 +59,12 @@ export interface Assignment extends SessionRef, SlotRef {
   roomId: string | null;
 }
 
+/** A possible start of a Session: `roomId` is the Room to move it with when valid. */
+export interface Target extends SlotRef {
+  valid: boolean;
+  roomId: string | null;
+}
+
 export type HardConstraint =
   | 'TEACHER_CLASH'
   | 'STUDENT_CLASH'
@@ -245,6 +251,11 @@ export const listTimetables = (problemId: string) =>
   request<TimetableSummary[]>(`/api/problems/${id(problemId)}/timetables`);
 
 export const getTimetable = (timetableId: string) => request<Timetable>(`/api/timetables/${id(timetableId)}`);
+
+export const getTargets = (timetableId: string, session: SessionRef) =>
+  request<Target[]>(
+    `/api/timetables/${id(timetableId)}/assignments/${id(session.lessonId)}/${session.index}/targets`,
+  );
 
 export const moveSession = (timetableId: string, session: SessionRef, target: Omit<Assignment, keyof SessionRef>) =>
   request<Timetable>(

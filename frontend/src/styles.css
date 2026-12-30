@@ -67,6 +67,36 @@ input[type='number'] {
   border: 1px solid #d5d9dd;
 }
 
+/* Translucent, as the cursor cell is painted over the cards. */
+.cell.valid {
+  background: rgb(46 125 50 / 25%);
+}
+
+.cell.invalid {
+  background: rgb(179 38 30 / 22%);
+}
+
+.cell.cursor {
+  z-index: 2;
+  outline: 3px solid #1d2327;
+  outline-offset: -3px;
+  pointer-events: none;
+}
+
+/* The marks of occupied cells show through the other cards. */
+.grid.lifting .slot:not(.lifted) {
+  opacity: 0.55;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .slot {
   position: relative;
   display: flex;

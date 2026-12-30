@@ -8,6 +8,7 @@ import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.verifier.EntityKind;
 import com.schooltimetable.engine.verifier.HardConstraint;
+import com.schooltimetable.engine.verifier.MoveTargets;
 import com.schooltimetable.engine.verifier.SoftConstraint;
 import com.schooltimetable.engine.verifier.SoftScore;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
@@ -42,6 +43,8 @@ class TimetableController {
   record Move(Integer day, Integer period, String roomId) {}
 
   record NewVersion(String name) {}
+
+  record Target(int day, int period, boolean valid, String roomId) {}
 
   private static final int MAX_NAME_LENGTH = 100;
 
@@ -148,6 +151,22 @@ class TimetableController {
         .body(csv);
   }
 
+  /** Where one Session can be moved without breaking a Hard constraint. */
+  @GetMapping("/timetables/{id}/assignments/{lessonId}/{index}/targets")
+  List<Target> targets(
+      @PathVariable UUID id, @PathVariable String lessonId, @PathVariable int index) {
+    StoredTimetable timetable = require(id);
+    Problem problem = problemOf(timetable);
+    SessionId session = new SessionId(lessonId, index);
+    if (problem.session(session).isEmpty()) {
+      throw ApiErrors.notFound("No existe la sesión " + session + ".");
+    }
+    return MoveTargets.of(problem, reference(timetable), session).stream()
+        .map(t ->
+            new Target(t.start().day(), t.start().period(), t.valid(), t.roomId().orElse(null)))
+        .toList();
+  }
+
   @PutMapping(
       value = "/timetables/{id}/assignments/{lessonId}/{index}",
       consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -195,7 +214,11 @@ class TimetableController {
   }
 
   private Timetable reference(StoredTimetable timetable) {
-    return new Timetable(assignments(timetable).stream().map(AssignmentDoc::toAssignment).toList());
+    return timetableOf(assignments(timetable));
+  }
+
+  private static Timetable timetableOf(List<AssignmentDoc> assignments) {
+    return new Timetable(assignments.stream().map(AssignmentDoc::toAssignment).toList());
   }
 
   private List<AssignmentDoc> assignments(StoredTimetable timetable) {
@@ -204,9 +227,7 @@ class TimetableController {
 
   private static TimetableView view(
       StoredTimetable timetable, Problem problem, List<AssignmentDoc> assignments) {
-    VerificationReport report =
-        TimetableVerifier.verify(
-            problem, new Timetable(assignments.stream().map(AssignmentDoc::toAssignment).toList()));
+    VerificationReport report = TimetableVerifier.verify(problem, timetableOf(assignments));
     return new TimetableView(
         timetable.id(),
         timetable.problemId(),

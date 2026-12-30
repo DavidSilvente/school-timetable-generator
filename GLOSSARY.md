@@ -157,6 +157,12 @@ gaps of a Teacher on one Day.
 **Soft score** (puntuación):
 The sum of all Penalties. Lower is better.
 
+**Target** (casilla posible):
+A possible start of one Session, the rest of the Timetable unchanged. It is
+valid when moving the Session there leaves it in no Hard constraint violation,
+and then carries the Room to use: the current one if it serves, else the first
+compatible free one.
+
 **Feasible** (válido):
 A Timetable with no Hard constraint violation.
 
