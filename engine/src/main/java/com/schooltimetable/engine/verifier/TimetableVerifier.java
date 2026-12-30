@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
 
 /** Evaluates a Timetable against H1–H10 and S1–S4 by counting, independent of any solver. */
 public final class TimetableVerifier {
@@ -343,25 +344,43 @@ public final class TimetableVerifier {
 
   private void scoreUndesiredSlots() {
     for (Teacher teacher : problem.teachers()) {
-      Map<Integer, Integer> perDay = new TreeMap<>();
-      Map<Integer, List<Session>> taught = new TreeMap<>();
-      occupants.forEach((slot, sessions) -> {
-        List<Session> own =
-            sessions.stream().filter(s -> s.lesson().teacherIds().contains(teacher.id())).toList();
-        if (teacher.undesired().contains(slot) && !own.isEmpty()) {
-          perDay.merge(slot.day(), 1, Integer::sum);
-          taught.computeIfAbsent(slot.day(), d -> new ArrayList<>()).addAll(own);
-        }
-      });
-      perDay.forEach((day, periods) ->
-          addPenalty(
-              SoftConstraint.UNDESIRED_SLOTS,
-              EntityKind.TEACHER,
-              teacher.id(),
-              Optional.of(day),
-              periods,
-              taught.get(day)));
+      addUndesired(
+          EntityKind.TEACHER,
+          teacher.id(),
+          session -> session.lesson().teacherIds().contains(teacher.id()),
+          slot -> teacher.undesiredWeight(slot, problem.weights().undesiredSlots()));
     }
+    for (StudentGroup set : problem.studentSets()) {
+      if (set.isClassGroup()) {
+        addUndesired(
+            EntityKind.CLASS_GROUP,
+            set.id(),
+            session -> attends(session, set.id()),
+            set::undesiredWeight);
+      }
+    }
+  }
+
+  /** One Penalty per Day; an occupied Period counts once, whatever the Sessions in it. */
+  private void addUndesired(
+      EntityKind kind, String id, Predicate<Session> involves, ToLongFunction<Slot> weight) {
+    Map<Integer, Integer> periods = new TreeMap<>();
+    Map<Integer, Long> cost = new TreeMap<>();
+    Map<Integer, List<Session>> attended = new TreeMap<>();
+    occupants.forEach((slot, sessions) -> {
+      long slotWeight = weight.applyAsLong(slot);
+      List<Session> own = sessions.stream().filter(involves).toList();
+      if (slotWeight > 0 && !own.isEmpty()) {
+        periods.merge(slot.day(), 1, Integer::sum);
+        cost.merge(slot.day(), slotWeight, Long::sum);
+        attended.computeIfAbsent(slot.day(), d -> new ArrayList<>()).addAll(own);
+      }
+    });
+    periods.forEach((day, count) ->
+        addPenalty(
+            new SoftPenalty(
+                SoftConstraint.UNDESIRED_SLOTS, kind, id, Optional.of(day), count, cost.get(day)),
+            attended.get(day)));
   }
 
   private void scoreChanges() {
@@ -403,12 +422,16 @@ public final class TimetableVerifier {
       List<Session> sessions) {
     int weight = weight(constraint);
     if (count > 0 && weight > 0) {
-      SoftPenalty penalty =
-          new SoftPenalty(constraint, kind, id, day, count, Math.multiplyFull(weight, count));
-      penalties.add(penalty);
-      // A Session occupying several Periods of the Day is listed once.
-      causes.put(penalty, ids(sessions).stream().distinct().sorted().toList());
+      addPenalty(
+          new SoftPenalty(constraint, kind, id, day, count, Math.multiplyFull(weight, count)),
+          sessions);
     }
+  }
+
+  private void addPenalty(SoftPenalty penalty, List<Session> sessions) {
+    penalties.add(penalty);
+    // A Session occupying several Periods of the Day is listed once.
+    causes.put(penalty, ids(sessions).stream().distinct().sorted().toList());
   }
 
   private int weight(SoftConstraint constraint) {

@@ -37,12 +37,17 @@ A person who teaches Sessions. Has Unavailable slots and Undesired slots.
 A Slot in which a Teacher cannot teach (hard, H5).
 
 **Undesired slot** (franja no deseada):
-A Slot in which a Teacher prefers not to teach (soft, S3). A preference for
-some Slots is expressed as Undesired slots everywhere else.
+A Slot in which a Teacher prefers not to teach, or a Class group prefers not
+to attend (soft, S3). A preference for some Slots is expressed as Undesired
+slots everywhere else.
+
+**Undesired set** (conjunto de franjas no deseadas):
+Undesired slots with their own weight. A Teacher or a Class group has any
+number of them; a Teacher's plain Undesired slots weigh the S3 Soft weight.
 
 **Class group** (grupo):
 A stable set of students who follow most Lessons together, such as "1.º ESO A".
-Has a size (number of students).
+Has a size (number of students) and may have Undesired slots.
 _Avoid_: Class, course, unit
 
 **Subgroup** (subgrupo):

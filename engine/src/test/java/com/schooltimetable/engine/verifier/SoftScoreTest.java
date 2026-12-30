@@ -15,8 +15,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.schooltimetable.engine.ProblemBuilder;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.model.UndesiredSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -143,6 +145,81 @@ class SoftScoreTest {
     assertPenalties(
         score(builder, at("L1", 0, 0, 0)),
         penalty(UNDESIRED_SLOTS, TEACHER, "T9", 0, 2, 2L * Integer.MAX_VALUE));
+  }
+
+  private static StudentGroup classGroup(String id, UndesiredSet... sets) {
+    return new StudentGroup(id, id, 30, Optional.empty(), Optional.empty(), List.of(sets));
+  }
+
+  @Test
+  void countsAnUndesiredPeriodOfAClassGroupOnceAcrossItsSubgroups() {
+    var builder =
+        problem()
+            .teacher("T1")
+            .teacher("T2")
+            .teacher("T3")
+            .studentSet(
+                classGroup(
+                    "G1",
+                    new UndesiredSet(
+                        Set.of(new Slot(0, 0), new Slot(0, 1), new Slot(0, 2), new Slot(1, 0)),
+                        100)))
+            .subgroup("G1-fr", 15, "G1", "language")
+            .subgroup("G1-de", 15, "G1", "language")
+            .subgroup("G1-lab", 15, "G1", "lab")
+            .lesson("FR", "T1", "G1-fr", 1)
+            .lesson("DE", "T2", "G1-de", 1)
+            .lesson("LAB", "T3", "G1-lab", 2);
+
+    // Period 0 holds both language Subgroups; the lab Double covers periods 1 and 2.
+    SoftScore score = score(builder, at("FR", 0, 0, 0), at("DE", 0, 0, 0), at("LAB", 0, 0, 1));
+
+    assertPenalties(score, penalty(UNDESIRED_SLOTS, CLASS_GROUP, "G1", 0, 3, 300));
+    assertThat(score.sessionsOf(score.penalties().getFirst()))
+        .extracting(Object::toString)
+        .containsExactly("DE#0", "FR#0", "LAB#0");
+  }
+
+  @Test
+  void weighsEachUndesiredSetOfATeacherAndAClassGroup() {
+    Set<Slot> first = Set.of(new Slot(0, 0));
+    Set<Slot> both = Set.of(new Slot(0, 0), new Slot(0, 1));
+    var builder =
+        problem()
+            .teacher(
+                new Teacher(
+                    "T1",
+                    "T1",
+                    Set.of(),
+                    first,
+                    List.of(new UndesiredSet(both, 5), new UndesiredSet(first, 11))))
+            .studentSet(classGroup("G1", new UndesiredSet(first, 100), new UndesiredSet(both, 1)))
+            .lesson("L1", "T1", "G1", 2)
+            .weights(0, 0, 3, 0);
+
+    SoftScore score = score(builder, at("L1", 0, 0, 0));
+
+    assertPenalties(
+        score,
+        penalty(UNDESIRED_SLOTS, TEACHER, "T1", 0, 2, 3 + 2 * 5 + 11),
+        penalty(UNDESIRED_SLOTS, CLASS_GROUP, "G1", 0, 2, 100 + 2));
+    assertThat(score.total(UNDESIRED_SLOTS)).isEqualTo(126);
+  }
+
+  @Test
+  void keepsTheScoreOfTeacherUndesiredSlotsWeighedByTheGlobalWeight() {
+    var builder =
+        base()
+            .teacher(new Teacher("T8", "T8", Set.of(), Set.of(new Slot(0, 0), new Slot(1, 0))))
+            .teacher(new Teacher("T9", "T9", Set.of(), Set.of(new Slot(0, 0))))
+            .lesson("L1", List.of("T8", "T9"), List.of("G1"), List.of(1, 1))
+            .weights(0, 0, 3, 0);
+
+    assertPenalties(
+        score(builder, at("L1", 0, 0, 0), at("L1", 1, 1, 0)),
+        penalty(UNDESIRED_SLOTS, TEACHER, "T8", 0, 1, 3),
+        penalty(UNDESIRED_SLOTS, TEACHER, "T8", 1, 1, 3),
+        penalty(UNDESIRED_SLOTS, TEACHER, "T9", 0, 1, 3));
   }
 
   // S4

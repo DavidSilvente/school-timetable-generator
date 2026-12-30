@@ -12,8 +12,10 @@ import com.schooltimetable.engine.model.Period;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
+import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
@@ -335,6 +337,57 @@ class CpSatSolverTest {
 
     assertThat(assignments(result)).containsExactly(at("L", 0, 0, 2));
     optimal(builder.pin("L", 0, 0, 0).build(), 8);
+  }
+
+  @Test
+  void s3UndesiredSetsOfAClassGroupCostOncePerOccupiedPeriod() {
+    ProblemBuilder builder =
+        problem()
+            .grid(grid(1, 3))
+            .teacher("T")
+            .teacher("U")
+            .studentSet(
+                new StudentGroup(
+                    "G",
+                    "G",
+                    30,
+                    Optional.empty(),
+                    Optional.empty(),
+                    List.of(
+                        new UndesiredSet(slots(0, 0, 1), 100), new UndesiredSet(slots(0, 0), 7))))
+            .subgroup("G-fr", 15, "G", "language")
+            .subgroup("G-de", 15, "G", "language")
+            .lesson("FR", "T", "G-fr", 1)
+            .lesson("DE", "U", "G-de", 1)
+            .block("B", "FR", "DE");
+
+    SolveResult result = optimal(builder.build(), 0);
+
+    assertThat(assignments(result)).containsExactlyInAnyOrder(at("FR", 0, 0, 2), at("DE", 0, 0, 2));
+    optimal(builder.pin("FR", 0, 0, 0).build(), 107);
+  }
+
+  @Test
+  void s3UndesiredSetsOfATeacherAddToTheGlobalOnes() {
+    Teacher teacher =
+        new Teacher(
+            "T",
+            "T",
+            Set.of(),
+            slots(0, 0),
+            List.of(new UndesiredSet(slots(0, 0, 1), 5), new UndesiredSet(slots(0, 2), 50)));
+    ProblemBuilder builder =
+        problem()
+            .grid(grid(1, 3))
+            .teacher(teacher)
+            .classGroup("G", 20)
+            .lesson("L", "T", "G", 1)
+            .weights(0, 0, 4, 0);
+
+    SolveResult result = optimal(builder.build(), 5);
+
+    assertThat(assignments(result)).containsExactly(at("L", 0, 0, 1));
+    optimal(builder.pin("L", 0, 0, 0).build(), 9);
   }
 
   // S4

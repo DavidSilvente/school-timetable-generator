@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.model;
 
 import com.schooltimetable.engine.model.InvalidProblemException.Code;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -103,7 +104,9 @@ public final class Problem {
   }
 
   private void checkTeacher(Teacher teacher) {
-    for (Set<Slot> slots : List.of(teacher.unavailable(), teacher.undesired())) {
+    List<Set<Slot>> all = new ArrayList<>(List.of(teacher.unavailable(), teacher.undesired()));
+    teacher.undesiredSets().forEach(set -> all.add(set.slots()));
+    for (Set<Slot> slots : all) {
       for (Slot slot : slots) {
         require(
             timeGrid.contains(slot),
@@ -129,6 +132,14 @@ public final class Problem {
         "id",
         id);
     if (set.isClassGroup()) {
+      // Only engine callers build these, so there is no user-facing Code for them yet.
+      for (UndesiredSet undesired : set.undesiredSets()) {
+        for (Slot slot : undesired.slots()) {
+          if (!timeGrid.contains(slot)) {
+            throw new IllegalArgumentException(prefix + "slot " + slot + " is outside the grid");
+          }
+        }
+      }
       return;
     }
     String parentId = set.parentId().orElseThrow();

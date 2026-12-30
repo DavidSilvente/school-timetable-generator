@@ -199,3 +199,11 @@ Planned, not yet in the model (XHSTT phase 2, [docs/xhstt.md](xhstt.md)):
 - D3 follow-up (2026-12-30). Maximum periods per day per teacher is planned for
   phase 2: "Sí, como blanda con peso (Recomendado)" — "Como en XHSTT: el exceso
   penaliza. Entra en la fase 2 y actualiza PRD §6 y D3."
+- D2 follow-up (2026-12-30, phase 2, wave 1). Teachers and Class groups take
+  any number of Undesired sets, each with its own weight (S3): "Listas de horas
+  no deseadas con su propio peso (Recomendado)" — "Cada Teacher/Class group
+  tiene 0..n conjuntos (horas, peso); S3 suma peso × Periodo ocupado." A Class
+  group pays a Period once, whatever its Subgroups. Engine only: "Solo motor en
+  esta ola (Recomendado)". Follow-up: Class group Undesired slots in the web
+  app and the CSV import, with Spanish messages for rejected ones. The other
+  soft constraints of D3 keep their plan.

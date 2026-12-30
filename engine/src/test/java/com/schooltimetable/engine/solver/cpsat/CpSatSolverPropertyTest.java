@@ -8,7 +8,9 @@ import com.schooltimetable.engine.ProblemBuilder;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -58,8 +61,8 @@ class CpSatSolverPropertyTest {
   private static Problem randomProblem(Random random) {
     ProblemBuilder builder =
         problem()
-            .classGroup("A", 20)
-            .classGroup("B", 25)
+            .studentSet(classGroup(random, "A", 20))
+            .studentSet(classGroup(random, "B", 25))
             .subgroup("A-fr", 10, "A", "language")
             .subgroup("A-de", 10, "A", "language")
             .subgroup("A-lab", 10, "A", "lab")
@@ -67,7 +70,8 @@ class CpSatSolverPropertyTest {
             .room("R2", 20, "lab")
             .weights(random.nextInt(4), random.nextInt(4), random.nextInt(4), random.nextInt(4));
     for (String id : List.of("T0", "T1", "T2")) {
-      builder.teacher(new Teacher(id, id, randomSlots(random, 6), randomSlots(random, 6)));
+      builder.teacher(
+          new Teacher(id, id, randomSlots(random, 6), randomSlots(random, 6), randomSets(random)));
     }
     List<Assignment> reference = new ArrayList<>();
     for (int i = 0; i < 6 + random.nextInt(6); i++) {
@@ -94,6 +98,18 @@ class CpSatSolverPropertyTest {
       builder.pin("FR", 0, 0, 0).pin("FR", 1, 0, 3);
     }
     return builder.reference(reference.toArray(Assignment[]::new)).build();
+  }
+
+  private static StudentGroup classGroup(Random random, String id, int size) {
+    return new StudentGroup(id, id, size, Optional.empty(), Optional.empty(), randomSets(random));
+  }
+
+  private static List<UndesiredSet> randomSets(Random random) {
+    List<UndesiredSet> sets = new ArrayList<>();
+    for (int i = 0; i < random.nextInt(3); i++) {
+      sets.add(new UndesiredSet(randomSlots(random, 10), 1 + random.nextInt(5)));
+    }
+    return sets;
   }
 
   private static Set<Slot> randomSlots(Random random, int upTo) {

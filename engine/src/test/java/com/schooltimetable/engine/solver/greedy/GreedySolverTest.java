@@ -6,10 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.schooltimetable.engine.ProblemBuilder;
 import com.schooltimetable.engine.model.Assignment;
+import com.schooltimetable.engine.model.Period;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
+import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
@@ -18,6 +22,7 @@ import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -186,6 +191,36 @@ class GreedySolverTest {
             .build();
 
     assertThat(solved(problem)).containsExactly(at("chem", 0, 0, 0, "lab1"));
+  }
+
+  @Test
+  void avoidsTheUndesiredSetsOfAClassGroupAndATeacher() {
+    Teacher teacher =
+        new Teacher(
+            "T", "T", Set.of(), Set.of(), List.of(new UndesiredSet(Set.of(new Slot(0, 1)), 5)));
+    StudentGroup group =
+        new StudentGroup(
+            "G",
+            "G",
+            20,
+            Optional.empty(),
+            Optional.empty(),
+            List.of(new UndesiredSet(Set.of(new Slot(0, 0)), 100)));
+    Problem problem =
+        ProblemBuilder.problem()
+            .grid(
+                new TimeGrid(
+                    List.of("Mon"),
+                    List.of(
+                        new Period("P1", false), new Period("P2", false), new Period("P3", false))))
+            .teacher(teacher)
+            .studentSet(group)
+            .lesson("L", "T", "G", 1)
+            .build();
+
+    SolveResult result = new GreedySolver().solve(problem, new SolveOptions(Duration.ofSeconds(5)));
+
+    assertThat(result.timetable().orElseThrow().assignments()).containsExactly(at("L", 0, 0, 2));
   }
 
   @Test
