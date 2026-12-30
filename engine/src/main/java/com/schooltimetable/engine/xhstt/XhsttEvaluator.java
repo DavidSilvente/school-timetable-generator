@@ -3,9 +3,11 @@ package com.schooltimetable.engine.xhstt;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -50,6 +52,7 @@ public final class XhsttEvaluator {
       timeIndex.put(time, timeIndex.size());
     }
     instance.timeGroups().forEach((id, times) -> timeGroups.put(id, bits(times)));
+    countLoadingWork(solution);
     for (XhsttSolution.SolutionEvent event : solution.events()) {
       parts.computeIfAbsent(event.event(), id -> new ArrayList<>()).add(part(event));
     }
@@ -65,6 +68,39 @@ public final class XhsttEvaluator {
       }
       own.forEach(this::attend);
     }
+  }
+
+  /**
+   * Bounds what loading allocates and iterates, before any of it happens: each part copies the
+   * resources of its event, walks them once per time and searches them for every assigned role.
+   */
+  private void countLoadingWork(XhsttSolution solution) {
+    long work = 0;
+    Set<String> present = new HashSet<>();
+    for (XhsttSolution.SolutionEvent part : solution.events()) {
+      XhsttInstance.Event event = instance.events().get(part.event());
+      // An unknown event is rejected when its part is loaded.
+      if (event != null) {
+        present.add(event.id());
+        work =
+            countWork(work, event, Math.max(1, part.duration()) + (long) part.resources().size());
+      }
+    }
+    for (XhsttInstance.Event event : instance.events().values()) {
+      if (!present.contains(event.id())) {
+        work = countWork(work, event, event.duration());
+      }
+    }
+  }
+
+  private static long countWork(long work, XhsttInstance.Event event, long stepsPerResource) {
+    long total = work + (1 + event.resources().size()) * stepsPerResource;
+    if (total > XhsttReader.MAX_WORK) {
+      throw new XhsttFormatException(
+          "Loading the solution needs more than %d steps of work".formatted(XhsttReader.MAX_WORK)
+              + " (resources x (duration + assigned roles) over its solution events)");
+    }
+    return total;
   }
 
   private Part part(XhsttSolution.SolutionEvent solutionEvent) {
