@@ -8,6 +8,7 @@ import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
@@ -23,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -40,12 +42,6 @@ import java.util.stream.IntStream;
  */
 public final class XhsttImport {
 
-  /**
-   * The weight of S2 when a hard SpreadEvents maps to it, well above the weight of any one soft
-   * constraint mapped; S2 stays soft.
-   */
-  public static final int SPREAD_WEIGHT = 1000;
-
   private static final String CLASS = "Class";
   private static final String SUBJECT = "xhstt";
 
@@ -61,7 +57,6 @@ public final class XhsttImport {
   private final Map<String, Set<String>> requiredUnavailableTimes = new HashMap<>();
   private final Map<String, String> keptRole = new HashMap<>();
   private final Map<String, String> roomTypes = new LinkedHashMap<>();
-  private final boolean spreadExpressed;
   private final Problem problem;
   private final List<Dropped> dropped = new ArrayList<>();
 
@@ -75,7 +70,6 @@ public final class XhsttImport {
     chooseRoomRoles();
     // 3. Needs the Room types.
     requireAvoidClashes();
-    this.spreadExpressed = spreadExpressed();
     // 4. Needs all of the above.
     this.problem = build();
     // 5. Needs the Problem, to tell what it does not express.
@@ -252,33 +246,43 @@ public final class XhsttImport {
     }
   }
 
-  /**
-   * S2 counts, per Lesson and Day, the Sessions above one. A hard SpreadEvents means the same when
-   * each of its event groups is one event limited to 0–1 starts on every Day.
-   */
-  private boolean meansSpread(XhsttConstraint.SpreadEvents c) {
-    Set<String> days = new HashSet<>(instance.days());
-    return c.header().required()
-        && c.limits().size() == days.size()
-        && c.limits().stream().allMatch(l -> l.minimum() == 0 && l.maximum() == 1)
-        && c.limits().stream()
-            .map(XhsttConstraint.SpreadLimit::timeGroup)
-            .collect(Collectors.toSet())
-            .equals(days)
-        && c.eventGroups().stream().allMatch(g -> instance.eventGroups().get(g).size() == 1);
+  /** The limits as Day sets, when every time group of the constraint is made of whole Days. */
+  private Optional<List<SpreadRule.Limit>> dayLimits(XhsttConstraint.SpreadEvents c) {
+    List<SpreadRule.Limit> limits = new ArrayList<>();
+    for (XhsttConstraint.SpreadLimit limit : c.limits()) {
+      Set<Slot> slots = slots(new HashSet<>(instance.timeGroups().get(limit.timeGroup())));
+      Set<Integer> days = slots.stream().map(Slot::day).collect(Collectors.toSet());
+      if (slots.size() != days.size() * periods) {
+        return Optional.empty();
+      }
+      limits.add(new SpreadRule.Limit(days, limit.minimum(), limit.maximum()));
+    }
+    return Optional.of(limits);
   }
 
-  /** S2 applies to every Lesson, so every event it could penalize must be limited that way. */
-  private boolean spreadExpressed() {
-    Set<String> limited = new HashSet<>();
+  /** One rule per event group of each SpreadEvents, hard or with its weight; 0 costs nothing. */
+  private List<SpreadRule> spreadRules() {
+    List<SpreadRule> rules = new ArrayList<>();
     for (XhsttConstraint constraint : instance.constraints()) {
-      if (constraint instanceof XhsttConstraint.SpreadEvents c && meansSpread(c)) {
-        c.eventGroups().forEach(g -> limited.addAll(instance.eventGroups().get(g)));
+      if (constraint instanceof XhsttConstraint.SpreadEvents c && c.header().weight() > 0) {
+        dayLimits(c)
+            .ifPresent(limits -> {
+              for (String group : new LinkedHashSet<>(c.eventGroups())) {
+                // A point of application listed twice counts twice.
+                int times = Collections.frequency(c.eventGroups(), group);
+                rules.add(
+                    new SpreadRule(
+                        c.header().id() + "/" + group,
+                        instance.eventGroups().get(group),
+                        limits,
+                        c.header().required()
+                            ? OptionalInt.empty()
+                            : OptionalInt.of(Math.multiplyExact(c.header().weight(), times))));
+              }
+            });
       }
     }
-    return !limited.isEmpty()
-        && instance.events().values().stream()
-            .allMatch(e -> e.duration() == 1 || limited.contains(e.id()));
+    return rules;
   }
 
   private Problem build() {
@@ -353,8 +357,9 @@ public final class XhsttImport {
         lessons,
         blocks,
         List.of(),
-        new SoftWeights(0, spreadExpressed ? SPREAD_WEIGHT : 0, 0, 0),
-        Optional.empty());
+        SoftWeights.NONE,
+        Optional.empty(),
+        spreadRules());
   }
 
   private Teacher teacher(String id) {
@@ -416,7 +421,7 @@ public final class XhsttImport {
                           || e.duration() > c.maximumAmount())
                   .count();
           case XhsttConstraint.SpreadEvents c ->
-              spreadExpressed && meansSpread(c) ? 0 : c.eventGroups().size();
+              dayLimits(c).isPresent() ? 0 : c.eventGroups().size();
           case XhsttConstraint.AvoidUnavailableTimes c ->
               c.resources().stream()
                   .filter(r -> !c.times().isEmpty() && dropsUnavailability(r, c.header()))

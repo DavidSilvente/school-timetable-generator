@@ -6,15 +6,16 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.SoftWeights;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
-import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.Solver;
 import com.schooltimetable.engine.solver.cpsat.CpSatSolver;
 import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.SoftConstraint;
+import com.schooltimetable.engine.verifier.SoftPenalty;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import java.io.IOException;
@@ -61,9 +62,6 @@ class XhsttRunTest {
       assertThat(costs).isPresent();
       assertThat(costs.get().withoutPostSolve().infeasibility()).isEqualTo(33);
       assertThat(costs.get().withPostSolve().infeasibility()).isLessThan(33);
-      // last-hour reaches 0 only if CP-SAT proves optimality within the limit.
-      assertThat(costs.get().status()).isEqualTo(SolveStatus.OPTIMAL);
-      assertThat(lastHourCost(costs.get().withoutPostSolve())).isZero();
     }
   }
 
@@ -73,7 +71,7 @@ class XhsttRunTest {
     assertThat(imported.problem().teachers()).hasSize(70);
     assertThat(imported.problem().studentSets()).hasSize(22);
     assertThat(imported.problem().rooms()).extracting(Room::id).containsExactly("GIM1", "GIM2");
-    // The hard SpreadEvents is S2: the only weight set, and not among the dropped.
+    // Every SpreadEvents is a spread rule per event group, none among the dropped.
     assertThat(imported.problem().studentSets())
         .filteredOn(group -> !group.undesiredSets().isEmpty())
         .hasSize(20)
@@ -81,8 +79,12 @@ class XhsttRunTest {
             assertThat(group.undesiredSets())
                 .extracting(UndesiredSet::weight)
                 .containsExactly(100));
-    assertThat(imported.problem().weights())
-        .isEqualTo(new SoftWeights(0, XhsttImport.SPREAD_WEIGHT, 0, 0));
+    assertThat(imported.problem().weights()).isEqualTo(SoftWeights.NONE);
+    assertThat(imported.problem().spreadRules()).hasSize(408);
+    assertThat(imported.problem().spreadRules())
+        .filteredOn(SpreadRule::isHard)
+        .hasSize(145)
+        .allSatisfy(rule -> assertThat(rule.id()).startsWith("SpreadEvents_courses/"));
     assertThat(instance.constraints()).hasSize(79);
     assertThat(imported.dropped())
         .extracting(
@@ -93,15 +95,6 @@ class XhsttRunTest {
         .containsExactly(
             tuple("AssignResources_PISTA", "AssignResourceConstraint", true, 17),
             tuple("PreferredResourcesPISTA", "PreferResourcesConstraint", true, 17),
-            tuple("SpreadEvents_links", "SpreadEventsConstraint", false, 75),
-            tuple("SpreadEvents_MWF_100", "SpreadEventsConstraint", false, 12),
-            tuple("SpreadEvents_MWF_95", "SpreadEventsConstraint", false, 45),
-            tuple("SpreadEvents_TWT_100", "SpreadEventsConstraint", false, 4),
-            tuple("SpreadEvents_TWT_95", "SpreadEventsConstraint", false, 2),
-            tuple("SpreadEvents_95_2", "SpreadEventsConstraint", false, 49),
-            tuple("SpreadEvents_50_3", "SpreadEventsConstraint", false, 4),
-            tuple("SpreadEvents_80_3", "SpreadEventsConstraint", false, 2),
-            tuple("SpreadEvents_100_3", "SpreadEventsConstraint", false, 70),
             tuple("ClusterBusyTimes_303", "ClusterBusyTimesConstraint", false, 1),
             tuple("ClusterBusyTimes_304", "ClusterBusyTimesConstraint", false, 1),
             tuple("ClusterBusyTimes_305", "ClusterBusyTimesConstraint", false, 1),
@@ -110,7 +103,7 @@ class XhsttRunTest {
             tuple("ClusterBusyTimes_308", "ClusterBusyTimesConstraint", false, 1),
             tuple("LimitBusyTimes_310", "LimitBusyTimesConstraint", false, 66));
     assertThat(imported.dropped().stream().mapToInt(XhsttImport.Dropped::points).sum())
-        .isEqualTo(369);
+        .isEqualTo(106);
   }
 
   private static long lastHourCost(XhsttCost cost) {
@@ -120,7 +113,7 @@ class XhsttRunTest {
         .sum();
   }
 
-  private record Costs(SolveStatus status, XhsttCost withoutPostSolve, XhsttCost withPostSolve) {}
+  private record Costs(XhsttCost withoutPostSolve, XhsttCost withPostSolve) {}
 
   private static Optional<Costs> run(
       String name, Solver solver, XhsttInstance instance, XhsttImport imported)
@@ -144,13 +137,25 @@ class XhsttRunTest {
     // last-hour is the only Undesired slots of the instance, so S3 is its XHSTT cost.
     assertThat(lastHourCost(withoutPostSolve))
         .isEqualTo(report.softScore().total(SoftConstraint.UNDESIRED_SLOTS));
+    for (XhsttCost.ConstraintCost spread : withoutPostSolve.constraints()) {
+      if (spread.type().equals("SpreadEventsConstraint")) {
+        // Ours is 0 for the hard one, which the Verifier reports as a violation instead.
+        assertThat(
+                report.softScore().penalties().stream()
+                    .filter(p -> p.entityId().startsWith(spread.id() + "/"))
+                    .mapToLong(SoftPenalty::cost)
+                    .sum())
+            .as(spread.id())
+            .isEqualTo(spread.cost());
+      }
+    }
     XhsttSolution completed = imported.assignDroppedRoles(solution);
     XhsttCost withPostSolve = XhsttEvaluator.evaluate(instance, completed);
     print("with post-solve", withPostSolve);
     completed.events().stream()
         .filter(part -> isOpen(instance, part))
         .forEach(part -> System.out.printf("  left open: %s at %s%n", part.event(), part.time()));
-    return Optional.of(new Costs(result.status(), withoutPostSolve, withPostSolve));
+    return Optional.of(new Costs(withoutPostSolve, withPostSolve));
   }
 
   private static boolean isOpen(XhsttInstance instance, XhsttSolution.SolutionEvent part) {

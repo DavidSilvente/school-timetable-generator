@@ -12,17 +12,21 @@ import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SoftWeights;
+import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
+import com.schooltimetable.engine.verifier.SoftPenalty;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
+import com.schooltimetable.engine.verifier.VerificationReport;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -126,7 +130,9 @@ class XhsttImportTest {
         .containsExactly(
             tuple("A", List.of("T1"), List.of("C1"), List.of(1, 1)),
             tuple("B", List.of("T1"), List.of("C2"), List.of(1)));
-    assertThat(problem.weights()).isEqualTo(new SoftWeights(0, XhsttImport.SPREAD_WEIGHT, 0, 0));
+    assertThat(problem.weights()).isEqualTo(SoftWeights.NONE);
+    assertThat(problem.spreadRules())
+        .containsExactly(new SpreadRule("daily/A", List.of("A"), daily(), OptionalInt.empty()));
     assertThat(imported.dropped()).isEmpty();
   }
 
@@ -141,7 +147,7 @@ class XhsttImportTest {
                     soft("cluster"), List.of("T1", "T2"), List.of("Mon", "Tue"), 0, 1),
                 new XhsttConstraint.LimitBusyTimes(
                     soft("limit"), List.of("T1"), List.of("Mon"), 0, 1),
-                spread(soft("softSpread"), List.of("A", "B"), "Mon", "Tue"),
+                spread(soft("splitDay"), List.of("A", "B"), "Mon", "firsts"),
                 new XhsttConstraint.SplitEvents(hard("doubles"), ALL, 2, 2, 1, 1)));
 
     assertThat(imported.dropped())
@@ -155,7 +161,7 @@ class XhsttImportTest {
             tuple("classOff", "AvoidUnavailableTimesConstraint", true, 1, 1),
             tuple("cluster", "ClusterBusyTimesConstraint", false, 5, 2),
             tuple("limit", "LimitBusyTimesConstraint", false, 5, 1),
-            tuple("softSpread", "SpreadEventsConstraint", false, 5, 2),
+            tuple("splitDay", "SpreadEventsConstraint", false, 5, 2),
             tuple("doubles", "SplitEventsConstraint", true, 1, 2));
     assertThat(imported.problem().teachers().getFirst().unavailable()).isEmpty();
     assertThat(imported.problem().weights()).isEqualTo(SoftWeights.NONE);
@@ -223,22 +229,74 @@ class XhsttImportTest {
   }
 
   @Test
-  void mapsAHardSpreadToS2OnlyWhenItMeansTheSame() {
-    List<XhsttConstraint> inexact =
-        List.of(
-            spread(hard("twoEvents"), List.of("both"), "Mon", "Tue"),
-            spread(hard("someTimes"), List.of("A"), "Mon", "firsts"),
-            // A lasts two times and no daily limit covers it: S2 would add a penalty of its own.
-            spread(hard("uncovered"), List.of("B"), "Mon", "Tue"));
+  void mapsEverySpreadOfWholeDaysToARulePerEventGroupWithItsWeight() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                plainEvents(),
+                spread(hard("daily"), List.of("A"), "Mon", "Tue"),
+                new XhsttConstraint.SpreadEvents(
+                    soft("links"),
+                    List.of("both", "B"),
+                    List.of(new XhsttConstraint.SpreadLimit("Tue", 1, 2))),
+                new XhsttConstraint.SpreadEvents(
+                    new XhsttConstraint.Header("free", false, 0),
+                    List.of("A"),
+                    List.of(new XhsttConstraint.SpreadLimit("Mon", 1, 1)))));
 
-    for (XhsttConstraint constraint : inexact) {
-      XhsttImport imported = XhsttImport.of(instance(plainEvents(), constraint));
+    List<SpreadRule.Limit> tuesday = List.of(new SpreadRule.Limit(Set.of(1), 1, 2));
+    assertThat(imported.problem().spreadRules())
+        .containsExactly(
+            new SpreadRule("daily/A", List.of("A"), daily(), OptionalInt.empty()),
+            new SpreadRule("links/both", ALL, tuesday, OptionalInt.of(5)),
+            new SpreadRule("links/B", List.of("B"), tuesday, OptionalInt.of(5)));
+    assertThat(imported.problem().weights()).isEqualTo(SoftWeights.NONE);
+    assertThat(imported.dropped()).isEmpty();
+  }
 
-      assertThat(imported.dropped())
-          .extracting(XhsttImport.Dropped::constraint)
-          .containsExactly(constraint.header().id());
-      assertThat(imported.problem().weights().spread()).isZero();
+  @Test
+  void scoresEachSpreadConstraintAsTheEvaluatorDoes() {
+    XhsttConstraint twice =
+        new XhsttConstraint.SpreadEvents(
+            soft("twice"),
+            List.of("A", "A"),
+            List.of(
+                new XhsttConstraint.SpreadLimit("Mon", 0, 1),
+                new XhsttConstraint.SpreadLimit("Tue", 1, 1)));
+    XhsttConstraint together =
+        new XhsttConstraint.SpreadEvents(
+            new XhsttConstraint.Header("together", false, 100),
+            List.of("both", "B"),
+            List.of(new XhsttConstraint.SpreadLimit("Mon", 1, 1)));
+    XhsttInstance instance = instance(plainEvents(), twice, together);
+    XhsttImport imported = XhsttImport.of(instance);
+    Timetable timetable =
+        new Timetable(
+            List.of(
+                new Assignment(new SessionId("A", 0), new Slot(0, 0), Optional.empty()),
+                new Assignment(new SessionId("A", 1), new Slot(0, 1), Optional.empty()),
+                new Assignment(new SessionId("B", 0), new Slot(1, 0), Optional.empty())));
+
+    VerificationReport report = TimetableVerifier.verify(imported.problem(), timetable);
+    XhsttCost cost = XhsttEvaluator.evaluate(instance, imported.solution(timetable));
+
+    assertThat(cost.constraints())
+        .filteredOn(c -> c.type().equals("SpreadEventsConstraint"))
+        .extracting(XhsttCost.ConstraintCost::id, XhsttCost.ConstraintCost::cost)
+        .containsExactly(tuple("twice", 20L), tuple("together", 200L));
+    for (String id : List.of("twice", "together")) {
+      assertThat(
+              report.softScore().penalties().stream()
+                  .filter(p -> p.entityId().startsWith(id + "/"))
+                  .mapToLong(SoftPenalty::cost)
+                  .sum())
+          .isEqualTo(id.equals("twice") ? 20 : 200);
     }
+    assertThat(report.softScore().total()).isEqualTo(cost.objective());
+  }
+
+  private static List<SpreadRule.Limit> daily() {
+    return List.of(new SpreadRule.Limit(Set.of(0), 0, 1), new SpreadRule.Limit(Set.of(1), 0, 1));
   }
 
   private static List<XhsttInstance.Event> twoRoomEvents() {

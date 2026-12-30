@@ -207,3 +207,12 @@ Planned, not yet in the model (XHSTT phase 2, [docs/xhstt.md](xhstt.md)):
   esta ola (Recomendado)". Follow-up: Class group Undesired slots in the web
   app and the CSV import, with Spanish messages for rejected ones. The other
   soft constraints of D3 keep their plan.
+- D2 follow-up (2026-12-30, phase 2, wave 2, front B). A Problem carries spread
+  rules: bounds on the Sessions of a group of Lessons starting on each of some
+  Day sets, each rule hard (H11) or soft with its own weight (S2): "Cada regla
+  dura o blanda+peso (Recomendado)" — "Como XHSTT: una regla dura es una
+  restricción del modelo (y la ve el diagnóstico). `courses` pasa a ser dura,
+  así que el punto 5 queda resuelto de raíz. El S2 global sigue igual para la
+  web." Engine only: "Sigue de seguimiento (Recomendado)". Follow-up: spread
+  rules in the web app and the CSV import, including the Spanish rendering of
+  their conflict group (`SPREAD_RULE`) and of their Penalties and violations.
