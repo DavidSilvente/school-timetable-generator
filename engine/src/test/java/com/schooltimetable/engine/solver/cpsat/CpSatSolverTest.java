@@ -1,10 +1,12 @@
 package com.schooltimetable.engine.solver.cpsat;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.limit;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.ortools.sat.CpSolver;
 import com.schooltimetable.engine.ProblemBuilder;
 import com.schooltimetable.engine.instances.SyntheticInstances;
 import com.schooltimetable.engine.instances.SyntheticInstances.Size;
@@ -17,13 +19,16 @@ import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.UndesiredSet;
+import com.schooltimetable.engine.solver.Cancellation;
 import com.schooltimetable.engine.solver.SolveOptions;
+import com.schooltimetable.engine.solver.SolveProgress;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -391,7 +396,7 @@ class CpSatSolverTest {
     optimal(builder.pin("L", 0, 0, 0).build(), 9);
   }
 
-  // H11 and the spread rules of S2
+  // H13 and the spread rules of S2
 
   @Test
   void h11AHardSpreadRuleBoundsTheStartsOfEveryDaySet() {
@@ -660,7 +665,7 @@ class CpSatSolverTest {
   void withoutAReferenceItStartsFromTheGreedyTimetableAndIsNeverWorse() {
     Problem problem = SyntheticInstances.generate(Size.MEDIUM, 1).problem();
     SolveOptions shortLimit = new SolveOptions(Duration.ofSeconds(2));
-    long greedy = new GreedySolver().solve(problem, shortLimit).objective().orElseThrow();
+    long greedy = new GreedySolver().solve(problem, OPTIONS).objective().orElseThrow();
 
     SolveResult result = new CpSatSolver().solve(problem, shortLimit);
 
@@ -671,19 +676,47 @@ class CpSatSolverTest {
     assertThat(result.objective().orElseThrow()).isLessThanOrEqualTo(greedy);
   }
 
+  // Stopping after presolve, unlike a short time limit, does not depend on the machine's load.
   @Test
-  void withALimitTooShortForCpSatItReturnsTheGreedyTimetable() {
+  void whenCpSatFindsNothingItReturnsTheGreedyTimetable() {
     Problem problem = SyntheticInstances.generate(Size.REFERENCE, 1).problem();
-    SolveOptions oneSecond = new SolveOptions(Duration.ofSeconds(1));
-    long greedy = new GreedySolver().solve(problem, oneSecond).objective().orElseThrow();
+    SolveResult greedy = new GreedySolver().solve(problem, OPTIONS);
+    CpSatSolver findsNothing =
+        new CpSatSolver(() -> {
+          CpSolver solver = new CpSolver();
+          solver.getParameters().setStopAfterPresolve(true);
+          return solver;
+        });
 
-    SolveResult result = new CpSatSolver().solve(problem, oneSecond);
+    SolveResult result = findsNothing.solve(problem, OPTIONS);
 
+    assertThat(result.status()).isEqualTo(SolveStatus.FEASIBLE);
+    assertThat(result.timetable()).isEqualTo(greedy.timetable());
+    assertThat(result.objective()).isEqualTo(greedy.objective());
+  }
+
+  // FR-1 AC2
+
+  @Test
+  void itEndsWithinItsTimeLimitWithTheBestTimetableItReported() {
+    Problem problem = SyntheticInstances.generate(Size.REFERENCE, 1).problem();
+    Duration limit = Duration.ofSeconds(3);
+    CpSatSolver solver = new CpSatSolver(); // loads the native library before the clock starts
+    List<SolveProgress> progress = new ArrayList<>();
+
+    long started = System.nanoTime();
+    SolveResult result =
+        solver.solve(problem, new SolveOptions(limit), progress::add, new Cancellation());
+    Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+
+    // The tolerance covers CP-SAT noticing that its time is up and reading back its solution.
+    assertThat(elapsed).isLessThanOrEqualTo(limit.plusMillis(500));
+    assertThat(result.elapsed()).isLessThanOrEqualTo(elapsed);
     assertThat(result.status()).isIn(SolveStatus.OPTIMAL, SolveStatus.FEASIBLE);
     VerificationReport report = TimetableVerifier.verify(problem, result.timetable().orElseThrow());
     assertThat(report.violations()).isEmpty();
     assertThat(result.objective()).hasValue(report.softScore().total());
-    assertThat(result.objective().orElseThrow()).isLessThanOrEqualTo(greedy);
+    assertThat(result.objective()).hasValue(progress.getLast().objective());
   }
 
   // assertions
@@ -715,5 +748,68 @@ class CpSatSolverTest {
   private static void infeasible(Problem problem) {
     SolveResult result = new CpSatSolver().solve(problem, OPTIONS);
     assertThat(result.status()).isEqualTo(SolveStatus.INFEASIBLE);
+  }
+
+  // Several Room types per Lesson
+
+  private static ProblemBuilder gymAndCourt(int periods, List<String> types) {
+    return problem()
+        .grid(grid(1, periods))
+        .teacher("T")
+        .teacher("U")
+        .classGroup("G", 20)
+        .classGroup("H", 20)
+        .room("court", 30, "court")
+        .room("gym1", 30, "gym")
+        .lesson("L", List.of("T"), List.of("G"), List.of(1), types);
+  }
+
+  @Test
+  void assignsOneRoomPerRole() {
+    SolveResult result = solved(gymAndCourt(1, List.of("gym", "court")).build());
+
+    assertThat(assignments(result).getFirst().roomIds()).containsExactly("gym1", "court");
+  }
+
+  @Test
+  void oneRoomDoesNotCoverTwoRolesOfASession() {
+    infeasible(gymAndCourt(1, List.of("gym", "gym")).build());
+    solved(gymAndCourt(1, List.of("gym", "gym")).room("gym2", 30, "gym").build());
+  }
+
+  @Test
+  void theRoomOfASecondRoleIsNotSharedWithAnotherSession() {
+    ProblemBuilder builder =
+        gymAndCourt(1, List.of("gym", "court"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), "court");
+
+    infeasible(builder.build());
+  }
+
+  @Test
+  void keepsThePinnedRoomOfTheSecondRole() {
+    SolveResult result =
+        solved(
+            gymAndCourt(1, List.of("gym", "gym"))
+                .room("gym2", 30, "gym")
+                .pinRooms("L", 0, 0, 0, null, "gym1")
+                .build());
+
+    assertThat(assignments(result).getFirst().roomIds()).containsExactly("gym2", "gym1");
+  }
+
+  @Test
+  void keepsTheReferenceRoomsOfEveryRole() {
+    SolveResult result =
+        solved(
+            gymAndCourt(2, List.of("gym", "gym"))
+                .room("gym2", 30, "gym")
+                .room("gym3", 30, "gym")
+                .weights(0, 0, 0, 5)
+                .reference(atRooms("L", 0, 0, 1, "gym3", "gym2"))
+                .build());
+
+    assertThat(result.objective()).hasValue(0);
+    assertThat(assignments(result).getFirst().roomIds()).containsExactly("gym3", "gym2");
   }
 }

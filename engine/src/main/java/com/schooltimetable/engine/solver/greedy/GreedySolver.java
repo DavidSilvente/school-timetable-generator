@@ -4,6 +4,7 @@ import com.schooltimetable.engine.model.Lesson;
 import com.schooltimetable.engine.model.Pin;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
+import com.schooltimetable.engine.model.RoomChoices;
 import com.schooltimetable.engine.model.Session;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
@@ -59,7 +60,7 @@ public final class GreedySolver implements Solver {
   /** A Lesson, or all the Lessons of a Block. */
   private record Unit(String id, List<Together> forced, List<Together> free) {}
 
-  private record Choice(Slot start, List<Optional<String>> rooms, long cost) {}
+  private record Choice(Slot start, List<List<String>> rooms, long cost) {}
 
   /** One run. */
   private static final class Construction {
@@ -93,7 +94,7 @@ public final class GreedySolver implements Solver {
           new Timetable(
               problem.sessions().stream().map(s -> timetable.assignment(s.id())).toList());
       VerificationReport report = TimetableVerifier.verify(problem, result);
-      // Construction does not steer towards the minimum of a hard spread rule (H11).
+      // Construction does not steer towards the minimum of a hard spread rule (H13).
       if (!report.isFeasible()) {
         return SolveResult.without(SolveStatus.UNKNOWN, elapsed());
       }
@@ -158,26 +159,31 @@ public final class GreedySolver implements Solver {
     }
 
     /**
-     * The usable Rooms of a Session by id (H6, H7, pinned Room); one empty entry if none is due.
+     * The usable choices of Rooms of a Session, one per role (H3, H6, H7, pinned Rooms); one empty
+     * choice if none is due.
      */
-    private List<Optional<String>> rooms(Session session) {
+    private List<List<String>> rooms(Session session) {
       Lesson lesson = session.lesson();
-      if (lesson.roomType().isEmpty()) {
-        return List.of(Optional.empty());
-      }
       long students =
           lesson.studentSetIds().stream()
               .mapToLong(id -> problem.studentSet(id).orElseThrow().size())
               .sum();
-      Optional<String> pinned = problem.pinOf(session.id()).flatMap(Pin::roomId);
-      return problem.rooms().stream()
-          .filter(room -> room.type().equals(lesson.roomType().get()))
-          .filter(room -> room.capacity() >= students)
-          .map(Room::id)
-          .filter(id -> pinned.isEmpty() || pinned.get().equals(id))
-          .sorted()
-          .map(Optional::of)
-          .toList();
+      List<Optional<String>> pinned =
+          problem.pinOf(session.id()).map(Pin::roomIds).orElse(List.of());
+      List<List<String>> byRole = new ArrayList<>();
+      for (int role = 0; role < lesson.roomTypes().size(); role++) {
+        String type = lesson.roomTypes().get(role);
+        Optional<String> fixed = role < pinned.size() ? pinned.get(role) : Optional.empty();
+        byRole.add(
+            problem.rooms().stream()
+                .filter(room -> room.type().equals(type))
+                .filter(room -> room.capacity() >= students)
+                .map(Room::id)
+                .filter(id -> fixed.isEmpty() || fixed.get().equals(id))
+                .sorted()
+                .toList());
+      }
+      return RoomChoices.distinct(byRole);
     }
 
     /**
@@ -242,8 +248,9 @@ public final class GreedySolver implements Solver {
     }
 
     /**
-     * Orders the Sessions with the fewest usable Rooms first. Rooms of one type are nested by
-     * capacity, so choosing in this order finds distinct Rooms whenever they exist.
+     * Orders the Sessions with the fewest usable choices of Rooms first. Rooms of one type are
+     * nested by capacity, so for Sessions of one role choosing in this order finds distinct Rooms
+     * whenever they exist.
      */
     private Together together(List<Session> sessions, Optional<Slot> fixedStart) {
       return new Together(
@@ -285,17 +292,17 @@ public final class GreedySolver implements Solver {
 
     /** The cheapest Rooms and total cost of the group at this start, leaving nothing placed. */
     private Optional<Choice> tryAt(Together group, Slot start) {
-      List<Optional<String>> chosen = new ArrayList<>();
+      List<List<String>> chosen = new ArrayList<>();
       long total = 0;
       for (Session session : group.sessions()) {
-        Optional<String> bestRoom = Optional.empty();
+        List<String> bestRooms = List.of();
         long bestCost = Long.MAX_VALUE;
-        for (Optional<String> room : rooms(session)) {
-          if (timetable.canPlace(session, start, room)) {
-            long cost = timetable.place(session, start, room);
+        for (List<String> rooms : rooms(session)) {
+          if (timetable.canPlace(session, start, rooms)) {
+            long cost = timetable.place(session, start, rooms);
             timetable.remove(session);
             if (cost < bestCost) {
-              bestRoom = room;
+              bestRooms = rooms;
               bestCost = cost;
             }
           }
@@ -303,8 +310,8 @@ public final class GreedySolver implements Solver {
         if (bestCost == Long.MAX_VALUE) {
           break;
         }
-        timetable.place(session, start, bestRoom);
-        chosen.add(bestRoom);
+        timetable.place(session, start, bestRooms);
+        chosen.add(bestRooms);
         total += bestCost;
       }
       group.sessions().subList(0, chosen.size()).forEach(timetable::remove);

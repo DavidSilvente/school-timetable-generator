@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.solver.greedy;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.limit;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +13,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.model.UndesiredSet;
@@ -224,6 +226,67 @@ class GreedySolverTest {
     assertThat(result.timetable().orElseThrow().assignments()).containsExactly(at("L", 0, 0, 2));
   }
 
+  /** The first Day is cheapest in its first Period only. */
+  private static ProblemBuilder twoSessions(TeacherLimit limit) {
+    Set<Slot> laterOnMonday =
+        Set.of(new Slot(0, 1), new Slot(0, 2), new Slot(0, 3), new Slot(0, 4), new Slot(0, 5));
+    return problem()
+        .teacher(
+            new Teacher(
+                "ana",
+                "ana",
+                Set.of(),
+                Set.of(),
+                List.of(new UndesiredSet(laterOnMonday, 5)),
+                List.of(limit)))
+        .classGroup("1A", 25)
+        .lesson("math", "ana", "1A", 1, 1);
+  }
+
+  @Test
+  void staysWithinASoftMaximumOfDaysWhenThatIsCheaper() {
+    Problem problem = twoSessions(TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1, 100)).build();
+
+    assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 0, 1));
+  }
+
+  @Test
+  void staysWithinAHardMaximumOfDays() {
+    Problem problem = twoSessions(TeacherLimit.hard(TeacherLimit.Kind.DAYS, 1)).build();
+
+    assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 0, 1));
+  }
+
+  @Test
+  void movesToAnotherDayForASoftOrHardDailyMaximum() {
+    for (TeacherLimit limit :
+        List.of(
+            TeacherLimit.soft(TeacherLimit.Kind.PERIODS_PER_DAY, 1, 100),
+            TeacherLimit.hard(TeacherLimit.Kind.PERIODS_PER_DAY, 1))) {
+      Problem problem =
+          problem()
+              .teacher(new Teacher("ana", "ana", Set.of(), Set.of(), List.of(), List.of(limit)))
+              .classGroup("1A", 25)
+              .lesson("math", "ana", "1A", 1, 1)
+              .build();
+
+      assertThat(solved(problem)).containsExactly(at("math", 0, 0, 0), at("math", 1, 1, 0));
+    }
+  }
+
+  @Test
+  void isUnknownWhenAHardLimitLeavesNoStart() {
+    TeacherLimit noDays = TeacherLimit.hard(TeacherLimit.Kind.DAYS, 0);
+    Problem problem =
+        problem()
+            .teacher(new Teacher("ana", "ana", Set.of(), Set.of(), List.of(), List.of(noDays)))
+            .classGroup("1A", 25)
+            .lesson("math", "ana", "1A", 1)
+            .build();
+
+    assertUnknown(solve(problem));
+  }
+
   @Test
   void avoidsAnUndesiredSlot() {
     Problem problem =
@@ -390,5 +453,58 @@ class GreedySolverTest {
     assertThat(TimetableVerifier.verify(problem, result.timetable().orElseThrow()).violations())
         .isEmpty();
     assertThat(result.elapsed()).isLessThan(Duration.ofSeconds(10));
+  }
+
+  // Several Room types per Lesson
+
+  private static ProblemBuilder gymAndCourt() {
+    return problem()
+        .teacher("T")
+        .teacher("U")
+        .classGroup("G", 20)
+        .classGroup("H", 20)
+        .room("court", 30, "court")
+        .room("gym1", 30, "gym")
+        .room("gym2", 30, "gym");
+  }
+
+  @Test
+  void givesEveryRoleItsOwnRoom() {
+    Problem problem =
+        gymAndCourt()
+            .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "gym"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), List.of("gym", "court"))
+            .pin("L", 0, 0, 0)
+            .pin("M", 0, 0, 0)
+            .build();
+
+    SolveResult result = solve(problem);
+
+    // Both Gyms serve L, so M cannot start at the same time.
+    assertThat(result.status()).isEqualTo(SolveStatus.UNKNOWN);
+    assertThat(
+            solved(
+                gymAndCourt()
+                    .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "gym"))
+                    .lesson("M", List.of("U"), List.of("H"), List.of(1), List.of("gym", "court"))
+                    .build()))
+        .extracting(Assignment::roomIds)
+        .containsExactly(List.of("gym1", "gym2"), List.of("gym1", "court"));
+  }
+
+  @Test
+  void keepsTheReferenceRoomsAndThePinnedRoomOfARole() {
+    Problem problem =
+        gymAndCourt()
+            .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "gym"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), List.of("gym", "court"))
+            .pinRooms("M", 0, 1, 0, "gym2")
+            .weights(0, 0, 0, 5)
+            .reference(atRooms("L", 0, 0, 0, "gym2", "gym1"))
+            .build();
+
+    assertThat(solved(problem))
+        .containsExactly(
+            atRooms("L", 0, 0, 0, "gym2", "gym1"), atRooms("M", 0, 1, 0, "gym2", "court"));
   }
 }

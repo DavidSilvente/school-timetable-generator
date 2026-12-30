@@ -393,4 +393,23 @@ class ProblemTest {
     assertOverlap("fr", "G2-labA", false);
     assertOverlap("G1", "G2", false);
   }
+
+  @Test
+  void rejectsABlankTypeAmongTheRoomTypesAndAPinBeyondTheRoles() {
+    ProblemBuilder blank =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", " "));
+    ProblemBuilder beyond =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym"))
+            .pinRooms("L", 0, 0, 0, "G", "G");
+
+    assertThatThrownBy(blank::build).hasMessageContaining("blank room type");
+    assertThatThrownBy(beyond::build).hasMessageContaining("role 2");
+  }
 }

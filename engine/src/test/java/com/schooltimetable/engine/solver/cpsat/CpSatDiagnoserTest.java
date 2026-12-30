@@ -22,6 +22,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.diagnosis.ConflictGroup;
@@ -31,14 +32,68 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.LongFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class CpSatDiagnoserTest {
 
   private static final Duration LIMIT = Duration.ofSeconds(10);
   private static final long SEED = 1;
+
+  // H11 and H12
+
+  @Test
+  void aHardDailyMaximumIsNamedWithTheClashesAndTheLoads() {
+    Problem problem =
+        lessonsOfOneTeacher(TeacherLimit.hard(TeacherLimit.Kind.PERIODS_PER_DAY, 1), 6);
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrderElementsOf(
+            withLoads(6, group(Kind.TEACHER_MAX_PERIODS, "T"), group(TEACHER_CLASHES, "T")));
+  }
+
+  @Test
+  void aHardMaximumOfDaysIsNamedWithTheClashesAndTheLoads() {
+    Problem problem = lessonsOfOneTeacher(TeacherLimit.hard(TeacherLimit.Kind.DAYS, 1), 7);
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrderElementsOf(
+            withLoads(7, group(Kind.TEACHER_MAX_DAYS, "T"), group(TEACHER_CLASHES, "T")));
+  }
+
+  @Test
+  void aSoftLimitIsNoCauseOfInfeasibility() {
+    Problem problem = lessonsOfOneTeacher(TeacherLimit.soft(TeacherLimit.Kind.DAYS, 1, 100), 7);
+
+    assertThat(new CpSatDiagnoser().diagnose(problem, new SolveOptions(LIMIT)).status())
+        .isEqualTo(Diagnosis.Status.FEASIBLE);
+  }
+
+  /** One-Period Lessons of Teacher T, each to its own Class group, on the default grid. */
+  private static Problem lessonsOfOneTeacher(TeacherLimit limit, int lessons) {
+    ProblemBuilder builder =
+        problem().teacher(new Teacher("T", "T", Set.of(), Set.of(), List.of(), List.of(limit)));
+    for (int i = 0; i < lessons; i++) {
+      builder.classGroup("G" + i, 30).lesson("L" + i, "T", "G" + i, 1);
+    }
+    return builder.build();
+  }
+
+  private static List<ConflictGroup> withLoads(int lessons, ConflictGroup... others) {
+    List<ConflictGroup> expected = new ArrayList<>(List.of(others));
+    for (int i = 0; i < lessons; i++) {
+      expected.add(group(LESSON_LOAD, "L" + i));
+    }
+    return expected;
+  }
 
   // The four variants of S6
 
@@ -113,6 +168,24 @@ class CpSatDiagnoserTest {
 
     assertThat(diagnosis.status()).isEqualTo(Diagnosis.Status.FEASIBLE);
     assertThat(diagnosis.conflict()).isEmpty();
+  }
+
+  static Stream<Arguments> variantsOnOtherSeeds() {
+    Stream<Named<LongFunction<Infeasible>>> variants =
+        Stream.of(
+            Named.of("pin clash", InfeasibleInstances::pinClash),
+            Named.of("block without common start", InfeasibleInstances::blockWithoutCommonStart),
+            Named.of(
+                "teacher without double start", InfeasibleInstances::teacherWithoutDoubleStart),
+            Named.of("room demand", InfeasibleInstances::roomDemandAboveRoomSlots));
+    return variants.flatMap(
+        variant -> LongStream.rangeClosed(2, 4).mapToObj(seed -> Arguments.of(variant, seed)));
+  }
+
+  @ParameterizedTest(name = "{0}, seed {1}")
+  @MethodSource("variantsOnOtherSeeds")
+  void theConflictIsMinimalOnOtherSeedsToo(LongFunction<Infeasible> variant, long seed) {
+    minimalConflict(variant.apply(seed).instance().problem());
   }
 
   // Handcrafted causes
@@ -325,5 +398,36 @@ class CpSatDiagnoserTest {
           .isIn(CpSolverStatus.OPTIMAL, CpSolverStatus.FEASIBLE);
     }
     return conflict;
+  }
+
+  // Several Room types per Lesson
+
+  @Test
+  void aRoomNeededForTwoRolesOfASessionIsTheRequirementTheLoadAndTheRoomClashes() {
+    Problem problem =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "gym"))
+            .build();
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrder(
+            group(ROOM_REQUIREMENT, "L"), group(LESSON_LOAD, "L"), group(ROOM_CLASHES, "G"));
+  }
+
+  @Test
+  void theRoomRequirementCoversTheSecondRole() {
+    Problem problem =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "court"))
+            .build();
+
+    assertThat(minimalConflict(problem))
+        .containsExactlyInAnyOrder(group(ROOM_REQUIREMENT, "L"), group(LESSON_LOAD, "L"));
   }
 }

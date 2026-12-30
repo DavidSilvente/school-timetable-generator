@@ -7,7 +7,7 @@ import java.util.Set;
 
 /**
  * Bounds on the Sessions of a group of Lessons that start on each of some Day sets. Without a
- * weight the rule is hard (H11); with one, each unit of deviation costs the weight (S2).
+ * weight the rule is hard (H13); with one, each unit of deviation costs the weight (S2).
  */
 public record SpreadRule(
     String id, List<String> lessonIds, List<Limit> limits, OptionalInt weight) {

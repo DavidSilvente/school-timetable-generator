@@ -11,7 +11,7 @@ import java.util.OptionalLong;
  *
  * @param timetable present exactly when {@link SolveStatus#hasTimetable()}, with one Assignment per
  *     Session
- * @param objective the solver's own value of the weighted S1–S4 sum for {@code timetable}; present
+ * @param objective the solver's own value of the weighted S1–S6 sum for {@code timetable}; present
  *     exactly when the timetable is
  */
 public record SolveResult(

@@ -175,39 +175,10 @@ public final class PreValidator {
   private void rooms() {
     Map<String, List<Session>> byType = new TreeMap<>();
     for (Lesson lesson : lessons) {
-      if (lesson.roomType().isEmpty()) {
-        continue;
+      for (String type : lesson.roomTypes()) {
+        byType.computeIfAbsent(type, t -> new ArrayList<>()).addAll(lesson.sessions());
       }
-      String type = lesson.roomType().get();
-      byType.computeIfAbsent(type, t -> new ArrayList<>()).addAll(lesson.sessions());
-      OptionalInt largest = roomsOfType(type).stream().mapToInt(Room::capacity).max();
-      if (largest.isEmpty()) {
-        add(
-            Check.ROOM_TYPE_MISSING,
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(lesson.id()),
-            List.of(),
-            List.of(),
-            lesson.roomType(),
-            OptionalInt.empty(),
-            OptionalInt.empty(),
-            Optional.empty());
-      } else if (largest.getAsInt() < students(lesson)) {
-        add(
-            Check.ROOM_CAPACITY_MISSING,
-            List.of(),
-            lesson.studentSetIds().stream().sorted().toList(),
-            List.of(),
-            List.of(lesson.id()),
-            List.of(),
-            List.of(),
-            lesson.roomType(),
-            OptionalInt.of(students(lesson)),
-            largest,
-            Optional.empty());
-      }
+      lesson.roomTypes().stream().distinct().forEach(type -> roomFits(lesson, type));
     }
     byType.forEach((type, demanding) -> {
       List<String> roomIds = roomsOfType(type).stream().map(Room::id).sorted().toList();
@@ -228,6 +199,38 @@ public final class PreValidator {
             Optional.empty());
       }
     });
+  }
+
+  /** Whether the Problem has a Room of the type large enough for the Lesson. */
+  private void roomFits(Lesson lesson, String type) {
+    OptionalInt largest = roomsOfType(type).stream().mapToInt(Room::capacity).max();
+    if (largest.isEmpty()) {
+      add(
+          Check.ROOM_TYPE_MISSING,
+          List.of(),
+          List.of(),
+          List.of(),
+          List.of(lesson.id()),
+          List.of(),
+          List.of(),
+          Optional.of(type),
+          OptionalInt.empty(),
+          OptionalInt.empty(),
+          Optional.empty());
+    } else if (largest.getAsInt() < students(lesson)) {
+      add(
+          Check.ROOM_CAPACITY_MISSING,
+          List.of(),
+          lesson.studentSetIds().stream().sorted().toList(),
+          List.of(),
+          List.of(lesson.id()),
+          List.of(),
+          List.of(),
+          Optional.of(type),
+          OptionalInt.of(students(lesson)),
+          largest,
+          Optional.empty());
+    }
   }
 
   private List<Room> roomsOfType(String type) {
@@ -353,28 +356,31 @@ public final class PreValidator {
   }
 
   private void pinRoom(Pin pin, Session session) {
-    if (pin.roomId().isEmpty()) {
-      return;
-    }
-    // Problem rejects a pinned Room on a Lesson without Room type.
-    Room room = problem.room(pin.roomId().get()).orElseThrow();
-    boolean wrongType = !session.lesson().roomType().equals(Optional.of(room.type()));
-    int students = students(session.lesson());
-    boolean tooSmall = room.capacity() < students;
-    if (wrongType || tooSmall) {
-      // The numbers are given only when the Room is too small.
-      add(
-          Check.PIN_ROOM_INVALID,
-          List.of(),
-          List.of(),
-          List.of(room.id()),
-          List.of(session.lesson().id()),
-          List.of(),
-          List.of(session.id()),
-          session.lesson().roomType(),
-          tooSmall ? OptionalInt.of(students) : OptionalInt.empty(),
-          tooSmall ? OptionalInt.of(room.capacity()) : OptionalInt.empty(),
-          Optional.empty());
+    for (int role = 0; role < pin.roomIds().size(); role++) {
+      if (pin.roomIds().get(role).isEmpty()) {
+        continue;
+      }
+      // Problem rejects a pinned Room on a role the Lesson does not have.
+      String type = session.lesson().roomTypes().get(role);
+      Room room = problem.room(pin.roomIds().get(role).get()).orElseThrow();
+      boolean wrongType = !room.type().equals(type);
+      int students = students(session.lesson());
+      boolean tooSmall = room.capacity() < students;
+      if (wrongType || tooSmall) {
+        // The numbers are given only when the Room is too small.
+        add(
+            Check.PIN_ROOM_INVALID,
+            List.of(),
+            List.of(),
+            List.of(room.id()),
+            List.of(session.lesson().id()),
+            List.of(),
+            List.of(session.id()),
+            Optional.of(type),
+            tooSmall ? OptionalInt.of(students) : OptionalInt.empty(),
+            tooSmall ? OptionalInt.of(room.capacity()) : OptionalInt.empty(),
+            Optional.empty());
+      }
     }
   }
 
@@ -405,9 +411,11 @@ public final class PreValidator {
     if (!students.isEmpty()) {
       addPinClash(a, b, shared, List.of(), List.copyOf(students), List.of());
     }
-    if (first.roomId().isPresent() && first.roomId().equals(second.roomId())) {
-      addPinClash(a, b, shared, List.of(), List.of(), List.of(first.roomId().get()));
-    }
+    first.roomIds().stream()
+        .flatMap(Optional::stream)
+        .distinct()
+        .filter(room -> second.roomIds().contains(Optional.of(room)))
+        .forEach(room -> addPinClash(a, b, shared, List.of(), List.of(), List.of(room)));
   }
 
   private void addPinClash(

@@ -8,13 +8,16 @@ import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
+import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -55,14 +58,17 @@ final class PartialTimetable {
   }
 
   /**
-   * Whether the Session can take this start and Room without breaking H1–H3, H5, H10 or a maximum
-   * of H11.
+   * Whether the Session can take this start and these Rooms without breaking H1–H3, H5, H10–H12 or
+   * a maximum of H13.
    */
-  boolean canPlace(Session session, Slot start, Optional<String> roomId) {
+  boolean canPlace(Session session, Slot start, List<String> roomIds) {
     if (!grid.fits(start, session.length()) || exceedsHardSpread(session, start.day())) {
       return false;
     }
     Lesson lesson = session.lesson();
+    if (!lesson.teacherIds().stream().allMatch(id -> withinHardLimits(id, start, session))) {
+      return false;
+    }
     for (Slot slot : grid.occupied(start, session.length())) {
       for (String teacherId : lesson.teacherIds()) {
         if (problem.teacher(teacherId).orElseThrow().unavailable().contains(slot)) {
@@ -71,7 +77,7 @@ final class PartialTimetable {
       }
       for (Placed other : occupants.getOrDefault(slot, List.of())) {
         if (clash(lesson, other.session().lesson())
-            || (roomId.isPresent() && roomId.equals(other.assignment().roomId()))) {
+            || !Collections.disjoint(roomIds, other.assignment().roomIds())) {
           return false;
         }
       }
@@ -111,8 +117,55 @@ final class PartialTimetable {
     return cost;
   }
 
+  /** H11 and H12, the Teacher being free in the Slots of the Session (H1). */
+  private boolean withinHardLimits(String teacherId, Slot start, Session session) {
+    for (TeacherLimit limit : problem.teacher(teacherId).orElseThrow().limits()) {
+      if (!limit.isHard()) {
+        continue;
+      }
+      int[][] busy = busy(teacherBusy, teacherId);
+      int periods = busyPeriods(busy[start.day()]);
+      int value =
+          switch (limit.kind()) {
+            case DAYS -> busyDays(busy) + (periods == 0 ? 1 : 0);
+            case PERIODS_PER_DAY -> periods + session.length();
+          };
+      if (limit.excess(value) > 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** S5 and S6 for one Teacher. */
+  private long limitCost(Teacher teacher) {
+    long cost = 0;
+    for (TeacherLimit limit : teacher.limits()) {
+      if (limit.isHard()) {
+        continue;
+      }
+      int[][] busy = busy(teacherBusy, teacher.id());
+      int excess =
+          switch (limit.kind()) {
+            case DAYS -> limit.excess(busyDays(busy));
+            case PERIODS_PER_DAY ->
+                Arrays.stream(busy).mapToInt(day -> limit.excess(busyPeriods(day))).sum();
+          };
+      cost += Math.multiplyFull(limit.weight().getAsInt(), excess);
+    }
+    return cost;
+  }
+
   private int[] spreadCounts(SpreadRule rule) {
     return spreadCounts.computeIfAbsent(rule.id(), id -> new int[rule.limits().size()]);
+  }
+
+  private static int busyDays(int[][] busy) {
+    return (int) Arrays.stream(busy).filter(day -> busyPeriods(day) > 0).count();
+  }
+
+  private static int busyPeriods(int[] day) {
+    return (int) Arrays.stream(day).filter(sessions -> sessions > 0).count();
   }
 
   private boolean clash(Lesson a, Lesson b) {
@@ -122,8 +175,8 @@ final class PartialTimetable {
   }
 
   /** Places the Session and returns the increase of the weighted soft score. */
-  long place(Session session, Slot start, Optional<String> roomId) {
-    Assignment assignment = new Assignment(session.id(), start, roomId);
+  long place(Session session, Slot start, List<String> roomIds) {
+    Assignment assignment = new Assignment(session.id(), start, roomIds);
     Placed added = new Placed(session, assignment);
     placed.put(session.id(), added);
     int day = start.day();
@@ -131,18 +184,18 @@ final class PartialTimetable {
     long spreadRuleCost = countSpread(session, day, 1);
     long gaps = 0;
     long undesired = 0;
+    long limits = 0;
     for (String teacherId : session.lesson().teacherIds()) {
+      Teacher teacher = problem.teacher(teacherId).orElseThrow();
       int[] busy = busy(teacherBusy, teacherId)[day];
       gaps -= gaps(busy);
+      limits -= limitCost(teacher);
       for (Slot slot : grid.occupied(start, session.length())) {
         busy[slot.period()]++;
-        undesired +=
-            problem
-                .teacher(teacherId)
-                .orElseThrow()
-                .undesiredWeight(slot, problem.weights().undesiredSlots());
+        undesired += teacher.undesiredWeight(slot, problem.weights().undesiredSlots());
       }
       gaps += gaps(busy);
+      limits += limitCost(teacher);
     }
     for (String groupId : classGroups(session.lesson())) {
       int[] busy = busy(classGroupBusy, groupId)[day];
@@ -162,6 +215,7 @@ final class PartialTimetable {
         + problem.weights().spread() * spread
         + spreadRuleCost
         + undesired
+        + limits
         + problem.weights().changes() * (changed(session, assignment) ? 1L : 0L);
   }
 
@@ -217,10 +271,9 @@ final class PartialTimetable {
     if (before == null) {
       return false;
     }
+    int referenced = Math.min(session.lesson().roomTypes().size(), before.roomIds().size());
     boolean otherRoom =
-        session.lesson().roomType().isPresent()
-            && before.roomId().isPresent()
-            && !before.roomId().equals(now.roomId());
+        !before.roomIds().subList(0, referenced).equals(now.roomIds().subList(0, referenced));
     return otherRoom || !before.start().equals(now.start());
   }
 }

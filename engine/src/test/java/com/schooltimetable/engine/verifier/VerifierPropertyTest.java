@@ -19,6 +19,7 @@ import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Subject;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
@@ -128,7 +129,13 @@ class VerifierPropertyTest {
     int teacherCount = 1 + random.nextInt(3);
     for (int t = 0; t < teacherCount; t++) {
       teachers.add(
-          new Teacher("T" + t, "T" + t, randomSlots(random, grid), randomSlots(random, grid)));
+          new Teacher(
+              "T" + t,
+              "T" + t,
+              randomSlots(random, grid),
+              randomSlots(random, grid),
+              List.of(),
+              randomLimits(random)));
     }
 
     List<StudentGroup> studentSets = new ArrayList<>();
@@ -282,6 +289,19 @@ class VerifierPropertyTest {
         problem.weights(),
         problem.reference(),
         shuffled(problem.spreadRules(), random));
+  }
+
+  private static List<TeacherLimit> randomLimits(Random random) {
+    return IntStream.range(0, random.nextInt(3))
+        .mapToObj(i -> {
+          TeacherLimit.Kind kind =
+              random.nextBoolean() ? TeacherLimit.Kind.DAYS : TeacherLimit.Kind.PERIODS_PER_DAY;
+          int maximum = random.nextInt(3);
+          return random.nextBoolean()
+              ? TeacherLimit.hard(kind, maximum)
+              : TeacherLimit.soft(kind, maximum, 1 + random.nextInt(5));
+        })
+        .toList();
   }
 
   private static <T> List<T> shuffled(List<T> items, Random random) {

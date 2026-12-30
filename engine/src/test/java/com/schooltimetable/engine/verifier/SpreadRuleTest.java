@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** H11 and the spread rules of S2. */
+/** H13 and the spread rules of S2. */
 class SpreadRuleTest {
 
   private static ProblemBuilder base() {

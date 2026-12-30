@@ -1,6 +1,7 @@
 package com.schooltimetable.engine.verifier;
 
 import static com.schooltimetable.engine.ProblemBuilder.at;
+import static com.schooltimetable.engine.ProblemBuilder.atRooms;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -203,5 +204,28 @@ class MoveTargetsTest {
 
     assertThat(valid(targets(problem, "L1", at("L1", 0, 0, 0), at("L2", 0, 0, 0))))
         .containsExactly(slot(0, 0));
+  }
+
+  @Test
+  void movesEveryRoleKeepingTheRoomsThatStillServe() {
+    Problem problem =
+        problem()
+            .teacher("T")
+            .teacher("U")
+            .classGroup("G", 20)
+            .classGroup("H", 20)
+            .room("gym1", 30, "gym")
+            .room("court1", 30, "court")
+            .room("court2", 30, "court")
+            .lesson("L", List.of("T"), List.of("G"), List.of(1), List.of("gym", "court"))
+            .lesson("M", List.of("U"), List.of("H"), List.of(1), "court")
+            .build();
+    Timetable timetable =
+        new Timetable(List.of(atRooms("L", 0, 0, 0, "gym1", "court1"), at("M", 0, 0, 1, "court1")));
+
+    List<MoveTargets.Target> targets = MoveTargets.of(problem, timetable, new SessionId("L", 0));
+
+    assertThat(targets.get(0).roomIds()).containsExactly("gym1", "court1");
+    assertThat(targets.get(1).roomIds()).containsExactly("gym1", "court2");
   }
 }

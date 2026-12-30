@@ -30,7 +30,11 @@ public record ConflictGroup(Kind kind, String entityId, OptionalInt sessionIndex
     CLASS_GROUP_CLASHES,
     /** H3 for one Room. */
     ROOM_CLASHES,
-    /** H11 for one hard spread rule. */
+    /** H11 for one Teacher. */
+    TEACHER_MAX_DAYS,
+    /** H12 for one Teacher. */
+    TEACHER_MAX_PERIODS,
+    /** H13 for one hard spread rule. */
     SPREAD_RULE
   }
 

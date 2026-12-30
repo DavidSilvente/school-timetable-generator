@@ -10,7 +10,6 @@ import com.google.ortools.sat.LinearExprBuilder;
 import com.google.ortools.sat.Literal;
 import com.schooltimetable.engine.model.Assignment;
 import com.schooltimetable.engine.model.Lesson;
-import com.schooltimetable.engine.model.Pin;
 import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.Session;
@@ -19,6 +18,7 @@ import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
@@ -68,6 +68,7 @@ final class TimetableModel {
     addSpread();
     problem.spreadRules().forEach(this::addSpreadRule);
     addUndesiredSlots();
+    problem.teachers().forEach(this::addLimits);
     addReference();
     problem.reference().or(() -> warmStart).ifPresent(this::addHints);
     model.minimize(objective);
@@ -77,7 +78,7 @@ final class TimetableModel {
     return model;
   }
 
-  /** The weighted S1–S4 sum as an expression, to read it from a solution. */
+  /** The weighted S1–S6 sum as an expression, to read it from a solution. */
   LinearArgument objective() {
     return objective;
   }
@@ -112,7 +113,10 @@ final class TimetableModel {
     List<Assignment> assignments = new ArrayList<>(vars.size());
     vars.forEach((id, v) ->
         assignments.add(
-            new Assignment(id, chosen(value, v.starts()).orElseThrow(), chosen(value, v.rooms()))));
+            new Assignment(
+                id,
+                chosen(value, v.starts()).orElseThrow(),
+                v.rooms().stream().map(role -> chosen(value, role).orElseThrow()).toList())));
     return new Timetable(assignments);
   }
 
@@ -128,12 +132,12 @@ final class TimetableModel {
   private void addSession(Session session) {
     Vars v =
         variables.add(
-            session, start -> isFeasibleStart(session, start), room -> isEligible(session, room));
+            session,
+            start -> isFeasibleStart(session, start),
+            (role, room) -> isEligible(session, role, room));
     // An empty domain makes ExactlyOne unsatisfiable, so the Problem is proved infeasible.
     model.addExactlyOne(v.starts().values().toArray(BoolVar[]::new));
-    if (session.lesson().roomType().isPresent()) {
-      model.addExactlyOne(v.rooms().values().toArray(BoolVar[]::new));
-    }
+    v.rooms().forEach(role -> model.addExactlyOne(role.values().toArray(BoolVar[]::new)));
   }
 
   /** H10, H5 and the start of H8. */
@@ -148,15 +152,20 @@ final class TimetableModel {
         .allMatch(t -> occupied.stream().noneMatch(t.unavailable()::contains));
   }
 
-  /** H6, H7 and the Room of H8. */
-  private boolean isEligible(Session session, Room room) {
+  /** H6, H7 and the Room of H8, for one role. */
+  private boolean isEligible(Session session, int role, Room room) {
     long students =
         session.lesson().studentSetIds().stream()
             .mapToLong(id -> variables.studentSet(id).size())
             .sum();
-    return session.lesson().roomType().equals(Optional.of(room.type()))
+    Optional<String> pinned =
+        problem
+            .pinOf(session.id())
+            .filter(pin -> role < pin.roomIds().size())
+            .flatMap(pin -> pin.roomIds().get(role));
+    return session.lesson().roomTypes().get(role).equals(room.type())
         && room.capacity() >= students
-        && problem.pinOf(session.id()).flatMap(Pin::roomId).map(room.id()::equals).orElse(true);
+        && pinned.map(room.id()::equals).orElse(true);
   }
 
   // H1–H3
@@ -191,7 +200,7 @@ final class TimetableModel {
     }
   }
 
-  // S1–S4. Auxiliary variables are defined by equivalence, not bounded from one side, so that the
+  // S1–S6. Auxiliary variables are defined by equivalence, not bounded from one side, so that the
   // objective equals the Verifier's score also when optimality is not proved.
 
   private void addGaps() {
@@ -281,7 +290,7 @@ final class TimetableModel {
     }
   }
 
-  /** H11 for a hard rule, else the S2 cost of its deviation. */
+  /** H13 for a hard rule, else the S2 cost of its deviation. */
   private void addSpreadRule(SpreadRule rule) {
     if (rule.isHard()) {
       variables.addSpreadBounds(rule);
@@ -357,6 +366,44 @@ final class TimetableModel {
     return overlapping;
   }
 
+  /**
+   * H11, H12, S5 and S6. H1 is an AtMostOne here, so the occupancy literals of a Day add up to its
+   * busy Periods.
+   */
+  private void addLimits(Teacher teacher) {
+    if (teacher.limits().isEmpty()) {
+      return;
+    }
+    List<LinearExpr> periods = new ArrayList<>();
+    List<BoolVar> days = new ArrayList<>();
+    for (List<List<BoolVar>> day : variables.occupancyByDay(teacher)) {
+      List<BoolVar> literals = day.stream().flatMap(List::stream).toList();
+      periods.add(SessionVariables.sum(literals));
+      days.add(literals.isEmpty() ? never : variables.anyOf(literals));
+    }
+    for (TeacherLimit limit : teacher.limits()) {
+      switch (limit.kind()) {
+        case DAYS -> addMaximum(limit, SessionVariables.sum(days), days.size());
+        case PERIODS_PER_DAY ->
+            periods.forEach(load -> addMaximum(limit, load, grid.periodCount()));
+      }
+    }
+  }
+
+  private void addMaximum(TeacherLimit limit, LinearExpr value, int most) {
+    if (limit.isHard()) {
+      model.addLessOrEqual(value, limit.maximum());
+      return;
+    }
+    IntVar excess = model.newIntVar(0, most, "excess of " + limit);
+    model.addMaxEquality(
+        excess,
+        new LinearArgument[] {
+          LinearExpr.newBuilder().add(value).add(-limit.maximum()), LinearExpr.constant(0)
+        });
+    objective.addTerm(excess, limit.weight().getAsInt());
+  }
+
   /** The S4 term: changes against the Reference timetable. */
   private void addReference() {
     firstAssignments(problem.reference())
@@ -377,11 +424,14 @@ final class TimetableModel {
             return;
           }
           v.starts().forEach((slot, x) -> model.addHint(x, slot.equals(before.start()) ? 1 : 0));
-          before
-              .roomId()
-              .filter(v.rooms()::containsKey)
-              .ifPresent(room ->
-                  v.rooms().forEach((other, z) -> model.addHint(z, other.equals(room) ? 1 : 0)));
+          for (int role = 0; role < Math.min(v.rooms().size(), before.roomIds().size()); role++) {
+            String room = before.roomIds().get(role);
+            if (v.rooms().get(role).containsKey(room)) {
+              v.rooms()
+                  .get(role)
+                  .forEach((other, z) -> model.addHint(z, other.equals(room) ? 1 : 0));
+            }
+          }
         });
   }
 
@@ -403,8 +453,8 @@ final class TimetableModel {
     if (possible) {
       kept.add(start);
     }
-    if (v.session().lesson().roomType().isPresent() && before.roomId().isPresent()) {
-      BoolVar room = v.rooms().get(before.roomId().get());
+    for (int role = 0; role < Math.min(v.rooms().size(), before.roomIds().size()); role++) {
+      BoolVar room = v.rooms().get(role).get(before.roomIds().get(role));
       possible &= room != null;
       if (room != null) {
         kept.add(room);

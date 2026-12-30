@@ -11,6 +11,7 @@ import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
+import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.Timetable;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,8 +26,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
+import java.util.stream.IntStream;
 
-/** Evaluates a Timetable against H1–H11 and S1–S4 by counting, independent of any solver. */
+/** Evaluates a Timetable against H1–H13 and S1–S6 by counting, independent of any solver. */
 public final class TimetableVerifier {
 
   private final Problem problem;
@@ -63,6 +65,7 @@ public final class TimetableVerifier {
     problem.spreadRules().forEach(this::applySpreadRule);
     scoreUndesiredSlots();
     scoreChanges();
+    problem.teachers().forEach(this::checkLimits);
     return new VerificationReport(violations, new SoftScore(penalties, causes));
   }
 
@@ -103,23 +106,23 @@ public final class TimetableVerifier {
 
   private void checkRoom(Session session, Assignment assignment) {
     Lesson lesson = session.lesson();
-    Optional<String> roomId = assignment.roomId();
-    Optional<Room> room = roomId.flatMap(problem::room);
-    List<String> resources = roomId.stream().toList();
+    List<String> types = lesson.roomTypes();
+    List<String> roomIds = assignment.roomIds();
     Optional<Slot> start = Optional.of(assignment.start());
+    for (int role = 0; role < Math.max(types.size(), roomIds.size()); role++) {
+      Optional<String> roomId =
+          role < roomIds.size() ? Optional.of(roomIds.get(role)) : Optional.empty();
+      Optional<Room> room = roomId.flatMap(problem::room);
+      List<String> resources = roomId.stream().toList();
 
-    // H7: a required Room that is absent, unknown or of another type, or a Room on a Lesson that
-    // requires none.
-    boolean requiredRoomMissing =
-        lesson.roomType().isPresent() && !room.map(Room::type).equals(lesson.roomType());
-    boolean unrequestedRoom = lesson.roomType().isEmpty() && roomId.isPresent();
-    if (requiredRoomMissing || unrequestedRoom) {
-      add(HardConstraint.ROOM_TYPE, session.id(), resources, start);
-    }
-    if (lesson.roomType().isPresent()
-        && room.isPresent()
-        && room.get().capacity() < students(lesson)) {
-      add(HardConstraint.ROOM_CAPACITY, session.id(), resources, start);
+      // H7: a required Room that is absent, unknown or of another type, or a Room beyond the
+      // roles of the Lesson.
+      if (role >= types.size() || !room.map(Room::type).equals(Optional.of(types.get(role)))) {
+        add(HardConstraint.ROOM_TYPE, session.id(), resources, start);
+      }
+      if (role < types.size() && room.isPresent() && room.get().capacity() < students(lesson)) {
+        add(HardConstraint.ROOM_CAPACITY, session.id(), resources, start);
+      }
     }
   }
 
@@ -130,22 +133,32 @@ public final class TimetableVerifier {
   }
 
   /**
-   * H8. The violation reports what the Pin requires (its start and its Room, if any); the assigned
+   * H8. The violation reports what the Pin requires (its start and its Rooms, if any); the assigned
    * values are in the Timetable.
    */
   private void checkPin(Session session, Assignment assignment) {
     problem
         .pinOf(session.id())
         .ifPresent(pin -> {
-          boolean otherRoom = pin.roomId().isPresent() && !pin.roomId().equals(assignment.roomId());
+          boolean otherRoom =
+              IntStream.range(0, pin.roomIds().size())
+                  .anyMatch(role ->
+                      pin.roomIds().get(role).isPresent()
+                          && !pin.roomIds().get(role).equals(roomAt(assignment, role)));
           if (otherRoom || !pin.start().equals(assignment.start())) {
             add(
                 HardConstraint.PIN,
                 session.id(),
-                pin.roomId().stream().toList(),
+                pin.roomIds().stream().flatMap(Optional::stream).toList(),
                 Optional.of(pin.start()));
           }
         });
+  }
+
+  private static Optional<String> roomAt(Assignment assignment, int role) {
+    return role < assignment.roomIds().size()
+        ? Optional.of(assignment.roomIds().get(role))
+        : Optional.empty();
   }
 
   /** Checks one occupied Slot: H1 Teacher clash, H5 Teacher availability, H3 and H2 clashes. */
@@ -156,21 +169,27 @@ public final class TimetableVerifier {
       for (String teacherId : session.lesson().teacherIds()) {
         byTeacher.computeIfAbsent(teacherId, id -> new ArrayList<>()).add(session);
       }
-      // A Room on a Lesson without Room type is an H7 violation and occupies nothing.
-      if (session.lesson().roomType().isPresent()) {
-        assigned
-            .get(session.id())
-            .roomId()
-            .filter(id -> problem.room(id).isPresent())
-            .ifPresent(id -> byRoom.computeIfAbsent(id, r -> new ArrayList<>()).add(session));
-      }
+      // A Room beyond the roles of the Lesson is an H7 violation and occupies nothing. A Room
+      // holding two roles of the Session is listed twice, which is an H3 clash.
+      assigned.get(session.id()).roomIds().stream()
+          .limit(session.lesson().roomTypes().size())
+          .filter(id -> problem.room(id).isPresent())
+          .forEach(id -> byRoom.computeIfAbsent(id, r -> new ArrayList<>()).add(session));
     }
     byTeacher.forEach((teacherId, taught) -> {
       addClash(HardConstraint.TEACHER_CLASH, slot, List.of(teacherId), taught);
       checkAvailability(problem.teacher(teacherId).orElseThrow(), slot, taught);
     });
-    byRoom.forEach(
-        (roomId, held) -> addClash(HardConstraint.ROOM_CLASH, slot, List.of(roomId), held));
+    byRoom.forEach((roomId, held) -> {
+      if (held.size() > 1) {
+        violations.add(
+            new HardViolation(
+                HardConstraint.ROOM_CLASH,
+                ids(held).stream().distinct().toList(),
+                List.of(roomId),
+                Optional.of(slot)));
+      }
+    });
     checkStudentClashes(slot, sessions);
   }
 
@@ -344,7 +363,7 @@ public final class TimetableVerifier {
     }
   }
 
-  /** H11 for a hard rule, else its S2 Penalty. */
+  /** H13 for a hard rule, else its S2 Penalty. */
   private void applySpreadRule(SpreadRule rule) {
     List<Session> placed =
         rule.lessonIds().stream()
@@ -440,14 +459,95 @@ public final class TimetableVerifier {
     }
   }
 
-  /** The Room counts only when the Lesson requires one and the Reference has one. */
+  /** A role's Room counts only when the Lesson has the role and the Reference has its Room. */
   private boolean changed(Session session, Assignment before) {
     Assignment now = assigned.get(session.id());
+    int referenced = Math.min(session.lesson().roomTypes().size(), before.roomIds().size());
     boolean otherRoom =
-        session.lesson().roomType().isPresent()
-            && before.roomId().isPresent()
-            && !before.roomId().equals(now.roomId());
+        IntStream.range(0, referenced)
+            .anyMatch(role -> !roomAt(before, role).equals(roomAt(now, role)));
     return otherRoom || !before.start().equals(now.start());
+  }
+
+  /** H11, H12, S5 and S6: the busy Days of a Teacher and the busy Periods of each. */
+  private void checkLimits(Teacher teacher) {
+    if (teacher.limits().isEmpty()) {
+      return;
+    }
+    // Slots are iterated in order, so each Day's are ascending; a clash fills a Slot once.
+    Map<Integer, List<Slot>> busy = new TreeMap<>();
+    Map<Integer, List<Session>> taught = new TreeMap<>();
+    occupants.forEach((slot, sessions) -> {
+      List<Session> own =
+          sessions.stream().filter(s -> s.lesson().teacherIds().contains(teacher.id())).toList();
+      if (!own.isEmpty()) {
+        busy.computeIfAbsent(slot.day(), d -> new ArrayList<>()).add(slot);
+        taught.computeIfAbsent(slot.day(), d -> new ArrayList<>()).addAll(own);
+      }
+    });
+    for (TeacherLimit limit : teacher.limits()) {
+      switch (limit.kind()) {
+        case DAYS -> checkDays(teacher.id(), limit, busy.size(), taught);
+        case PERIODS_PER_DAY ->
+            busy.forEach((day, slots) -> checkPeriods(teacher.id(), limit, slots, taught.get(day)));
+      }
+    }
+  }
+
+  private void checkDays(
+      String teacherId, TeacherLimit limit, int days, Map<Integer, List<Session>> taught) {
+    int excess = limit.excess(days);
+    if (excess == 0) {
+      return;
+    }
+    List<Session> sessions = taught.values().stream().flatMap(List::stream).toList();
+    if (limit.isHard()) {
+      violations.add(
+          new HardViolation(
+              HardConstraint.TEACHER_MAX_DAYS,
+              ids(sessions).stream().distinct().toList(),
+              List.of(teacherId),
+              Optional.empty()));
+    } else {
+      addExcess(
+          SoftConstraint.TEACHER_MAX_DAYS, teacherId, Optional.empty(), excess, limit, sessions);
+    }
+  }
+
+  private void checkPeriods(
+      String teacherId, TeacherLimit limit, List<Slot> slots, List<Session> sessions) {
+    int excess = limit.excess(slots.size());
+    if (excess == 0) {
+      return;
+    }
+    if (limit.isHard()) {
+      violations.add(
+          new HardViolation(
+              HardConstraint.TEACHER_MAX_PERIODS,
+              ids(sessions).stream().distinct().toList(),
+              List.of(teacherId),
+              Optional.of(slots.get(limit.maximum()))));
+    } else {
+      addExcess(
+          SoftConstraint.TEACHER_MAX_PERIODS,
+          teacherId,
+          Optional.of(slots.get(0).day()),
+          excess,
+          limit,
+          sessions);
+    }
+  }
+
+  private void addExcess(
+      SoftConstraint constraint,
+      String teacherId,
+      Optional<Integer> day,
+      int excess,
+      TeacherLimit limit,
+      List<Session> sessions) {
+    long cost = Math.multiplyFull(limit.weight().getAsInt(), excess);
+    addPenalty(
+        new SoftPenalty(constraint, EntityKind.TEACHER, teacherId, day, excess, cost), sessions);
   }
 
   private void addPenalty(
@@ -477,6 +577,9 @@ public final class TimetableVerifier {
       case SPREAD -> problem.weights().spread();
       case UNDESIRED_SLOTS -> problem.weights().undesiredSlots();
       case CHANGES -> problem.weights().changes();
+      // A Teacher limit carries its own weight.
+      case TEACHER_MAX_DAYS, TEACHER_MAX_PERIODS ->
+          throw new IllegalArgumentException("No Soft weight: " + constraint);
     };
   }
 

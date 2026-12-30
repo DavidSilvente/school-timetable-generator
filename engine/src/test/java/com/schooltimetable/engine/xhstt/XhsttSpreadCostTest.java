@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -73,7 +72,16 @@ class XhsttSpreadCostTest {
           new Slot(
               random.nextInt(problem.timeGrid().dayCount()),
               random.nextInt(problem.timeGrid().periodCount() - session.length() + 1));
-      assignments.add(new Assignment(session.id(), start, Optional.empty()));
+      List<String> rooms =
+          session.lesson().roomTypes().stream()
+              .map(type ->
+                  problem.rooms().stream()
+                      .filter(room -> room.type().equals(type))
+                      .findFirst()
+                      .orElseThrow()
+                      .id())
+              .toList();
+      assignments.add(new Assignment(session.id(), start, rooms));
     }
     return new Timetable(assignments);
   }

@@ -298,15 +298,9 @@ public final class Problem {
           "length",
           length);
     }
-    lesson
-        .roomType()
-        .ifPresent(type ->
-            require(
-                !type.isBlank(),
-                Code.LESSON_BLANK_ROOM_TYPE,
-                prefix + "blank room type",
-                "id",
-                id));
+    for (String type : lesson.roomTypes()) {
+      require(!type.isBlank(), Code.LESSON_BLANK_ROOM_TYPE, prefix + "blank room type", "id", id);
+    }
   }
 
   private void checkBlock(SimultaneousBlock block) {
@@ -383,29 +377,38 @@ public final class Problem {
         pin.start().day(),
         "period",
         pin.start().period());
-    pin.roomId()
-        .ifPresent(roomId -> {
-          require(
-              roomsById.containsKey(roomId),
-              Code.PIN_UNKNOWN_ROOM,
-              prefix + "unknown room " + roomId,
-              "lessonId",
-              lessonId,
-              "index",
-              index,
-              "roomId",
-              roomId);
-          require(
-              session.lesson().roomType().isPresent(),
-              Code.PIN_ROOM_WITHOUT_ROOM_TYPE,
-              prefix + "room " + roomId + " on a lesson without Room type",
-              "lessonId",
-              lessonId,
-              "index",
-              index,
-              "roomId",
-              roomId);
-        });
+    for (int role = 0; role < pin.roomIds().size(); role++) {
+      if (pin.roomIds().get(role).isEmpty()) {
+        continue;
+      }
+      String roomId = pin.roomIds().get(role).get();
+      require(
+          roomsById.containsKey(roomId),
+          Code.PIN_UNKNOWN_ROOM,
+          prefix + "unknown room " + roomId,
+          "lessonId",
+          lessonId,
+          "index",
+          index,
+          "roomId",
+          roomId);
+      int roles = session.lesson().roomTypes().size();
+      require(
+          roles > 0,
+          Code.PIN_ROOM_WITHOUT_ROOM_TYPE,
+          prefix + "room " + roomId + " on a lesson without Room type",
+          "lessonId",
+          lessonId,
+          "index",
+          index,
+          "roomId",
+          roomId);
+      // Only engine callers build such a Pin, so there is no user-facing Code for it.
+      if (role >= roles) {
+        throw new IllegalArgumentException(
+            prefix + "room " + roomId + " for role " + (role + 1) + " of " + roles);
+      }
+    }
   }
 
   /** Only engine callers build these, so there is no user-facing Code for them yet. */

@@ -31,7 +31,8 @@ One Day and one Period. The atomic unit of time.
 ### People and places
 
 **Teacher** (profesor):
-A person who teaches Sessions. Has Unavailable slots and Undesired slots.
+A person who teaches Sessions. Has Unavailable slots, Undesired slots and
+Teacher limits.
 
 **Unavailable slot** (no disponible):
 A Slot in which a Teacher cannot teach (hard, H5).
@@ -44,6 +45,11 @@ slots everywhere else.
 **Undesired set** (conjunto de franjas no deseadas):
 Undesired slots with their own weight. A Teacher or a Class group has any
 number of them; a Teacher's plain Undesired slots weigh the S3 Soft weight.
+
+**Teacher limit** (límite del profesor):
+A maximum of busy Days (a Day is busy when the Teacher teaches in any of its
+Periods) or of busy Periods per Day. A Teacher has any number of them, each
+hard (H11, H12) or soft with its own weight (S5, S6).
 
 **Class group** (grupo):
 A stable set of students who follow most Lessons together, such as "1.º ESO A".
@@ -71,13 +77,19 @@ group in different Divisions. Subgroups of different Class groups never
 overlap.
 
 **Room** (aula, espacio):
-A place with a capacity and a Room type. Only Lessons that require a Room
-type are given a Room; every other Lesson takes place in the Class group's
+A place with a capacity and a Room type. Only Lessons that require Room
+types are given Rooms; every other Lesson takes place in the Class group's
 own classroom, which is not modeled (PRD A7, Spanish reference instance: 4
 Rooms for 21 Class groups).
 
 **Room type** (tipo de aula):
 A label such as "lab", "gym" or "computer room". A Room has exactly one.
+
+**Room role** (rol de aula):
+One entry of the Room types a Lesson requires. Each of its Sessions takes one
+Room of that type per role, a different Room for each role. A Lesson may
+repeat a type, such as two gyms. The web app and the CSV import give a Lesson
+at most one.
 
 ### Teaching
 
@@ -87,7 +99,7 @@ What is taught, such as Mathematics. A label: requirements live in Lessons.
 **Lesson** (carga lectiva, docencia):
 A Subject taught by one or more Teachers to one or more pairwise
 non-overlapping Student sets, with a list of Session lengths whose sum is the
-weekly load, and an optional required Room type. Example: Mathematics, Ana,
+weekly load, and the Room types it requires, if any. Example: Mathematics, Ana,
 1.º ESO A, lengths [1, 1, 1, 1].
 _Avoid_: Course, class, assignment
 
@@ -133,12 +145,12 @@ cannot be moved; a regeneration from it creates a new Timetable.
 _Avoid_: Snapshot, revision
 
 **Assignment** (asignación):
-A Session placed at a starting Slot, with a Room when its Lesson requires a
-Room type.
+A Session placed at a starting Slot, with one Room per Room role of its
+Lesson.
 
 **Pin** (bloqueo):
-A fixed Assignment the engine must keep: a starting Slot, and optionally a
-Room (H8).
+A fixed Assignment the engine must keep: a starting Slot, and optionally the
+Room of any Room role (H8).
 _Avoid_: Lock, freeze
 
 **Reference timetable** (horario de referencia):
@@ -146,14 +158,14 @@ The previous Timetable a regeneration should change as little as possible
 (S4).
 
 **Hard constraint** (restricción obligatoria):
-A rule every valid Timetable satisfies (H1–H11).
+A rule every valid Timetable satisfies (H1–H12, and H13 for a hard Spread rule).
 
 **Soft constraint** (restricción deseable):
-A rule whose violations cost Penalty points (S1–S4).
+A rule whose violations cost Penalty points (S1–S6).
 
 **Spread rule** (regla de reparto):
 Bounds on the Sessions of a group of Lessons that start on each of some sets of
-Days. It is either a Hard constraint (H11) or a Soft one with its own weight,
+Days. It is either a Hard constraint (H13) or a Soft one with its own weight,
 whose violations are part of S2.
 
 **Soft weight** (peso):
@@ -170,15 +182,15 @@ The sum of all Penalties. Lower is better.
 **Target** (casilla posible):
 A possible start of one Session, the rest of the Timetable unchanged. It is
 valid when moving the Session there leaves it in no Hard constraint violation,
-and then carries the Room to use: the current one if it serves, else the first
-compatible free one.
+and then carries the Rooms to use, one per Room role: the current ones that
+serve, else the first compatible free ones.
 
 **Feasible** (válido):
 A Timetable with no Hard constraint violation.
 
 **Progress** (progreso):
 The report of a running solve each time its best complete Timetable so far
-changes: the weighted S1–S4 sum of that Timetable, how many times the best has
+changes: the weighted S1–S6 sum of that Timetable, how many times the best has
 changed and the time since the solve started.
 
 **Cancellation** (cancelación; "Detener" in the UI):
