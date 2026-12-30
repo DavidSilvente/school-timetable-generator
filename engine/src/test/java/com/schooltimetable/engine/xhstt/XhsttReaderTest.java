@@ -208,7 +208,7 @@ class XhsttReaderTest {
     for (int i = 0; i < 20_000; i++) {
       xml.append(" a").append(i).append("=\"\"");
     }
-    assertRejected(xml.append("/>").toString(), "XML");
+    assertRejected(xml.append("/>").toString(), "attributes");
   }
 
   @Test
