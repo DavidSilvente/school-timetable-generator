@@ -111,7 +111,7 @@ whole limit.
 Costs are infeasibility / objective. Every CP-SAT timetable passed the Verifier
 with no hard violation and a Soft score equal to the solver's objective, and in
 these three runs it also equals the XHSTT objective. CP-SAT no longer proves
-optimality within 60 s; other time limits were not measured. In that run greedy
+optimality within 60 s; longer limits are under [Time limits](#time-limits). In that run greedy
 had no backtracking and found no complete timetable; it has since gained a
 repair phase ([formalization](formalization.md) § 5, Warm start), measured
 below.
@@ -119,7 +119,7 @@ below.
 ### Greedy repair
 
 `./gradlew :engine:xhsttRun --rerun` on `feat/greedy-repair` (ef5a253) on
-2026-12-31, same machine, no other build or test alongside, launched with the
+2026-12-31, same machine on battery with Low Power Mode on, no other build or test alongside, launched with the
 1 minute load below 3. CPU sampled every 15 s: the test JVM averaged 688 %,
 every other process 44 % (median, 152 % at most).
 
@@ -164,6 +164,126 @@ of the best published solution.
 | ClusterBusyTimes (all six) | 100 | 0 | 0 | 0 |
 | LimitBusyTimes | 100 | 0 | 0 | 0 |
 | **Total** | | **766** | **654** | **594** |
+
+### Time limits
+
+Measured on 77205a7 (2026-12-31), same machine, with
+`./gradlew :engine:xhsttRun --rerun -PxhsttLimitSeconds=<s>`: greedy plus three
+CP-SAT runs per limit, each limit started once the 1 minute load average was
+below 3. CPU was sampled every 15 s: the test JVM averaged 641 % while solving,
+all other processes together had a median of 51 % (p90 186 %, maximum 475 %,
+desktop applications), and no other build ran. The load average rises to 23–58
+from CP-SAT's own 10 workers.
+
+| Limit | XHSTT objective, runs 1–3 | Mean |
+|---|---|---|
+| 60 s (table above, 2026-12-30) | 766, 654, 594 | 671 |
+| 120 s | 667, 511, 549 | 576 |
+| 300 s | 555, 432, 474 | 487 |
+| 600 s | 447, 446, 451 | 448 |
+
+Every run was `FEASIBLE` with infeasibility 0, and every timetable passed the
+Verifier with our score equal to the solver's and the XHSTT objective. Greedy
+ended `UNKNOWN` in 0.4 s at every limit.
+
+| Constraint | 120 s | 300 s | 600 s |
+|---|---|---|---|
+| SpreadEvents `MWF_95` | 215 / 250 / 250 | 235 / 235 / 255 | 215 / 235 / 250 |
+| SpreadEvents `100_3` | 130 / 170 / 180 | 100 / 80 / 90 | 100 / 110 / 100 |
+| SpreadEvents `MWF_100` | 110 / 80 / 90 | 100 / 100 / 110 | 130 / 90 / 90 |
+| AvoidUnavailableTimes `last-hour` | 100 / 0 / 0 | 100 / 0 / 0 | 0 / 0 / 0 |
+
+The rest is 100 of one ClusterBusyTimes_305 in one 120 s run and at most 30 per
+run in `95_2`, `TWT_100`, `80_3` and `50_3`.
+
+Time helps up to about 600 s and then the cost flattens at 446–451, still 33 %
+above 335. There the gap to the best published solutions is mostly `100_3`
+(100–110 against 40–50), `MWF_95` (215–250 against 205) and `MWF_100` (90–130
+against 80–90). The best bound CP-SAT proved in a 120 s run is 220, so the
+optimum lies between 220 and 335: time alone does not close the gap.
+
+#### 10 and 30 s
+
+Default parameters, quiet machine on AC power, low power mode off (2026-12-31),
+with a harness that is not committed.
+
+| Limit | XHSTT objective, runs 1–3 | Mean |
+|---|---|---|
+| 10 s | 1381, 1458, 1533 | 1457 |
+| 30 s | 1056, 910, 755 | 907 |
+
+#### Search and formulation experiments
+
+No parameter or model change is adopted. Parameters were compared on 2026-12-31
+on AC power with low power mode off, interleaving the variants, each batch
+started with the 1 minute load average below 3 and nothing else running. A first
+120 s round ran in low power mode and is left out. Every run was `FEASIBLE`
+with no Verifier violation, infeasibility 0 and our objective equal to the XHSTT
+objective.
+
+| Variant | Limit | XHSTT objective, runs 1–3 | Mean | Best | Best bound |
+|---|---|---|---|---|---|
+| Default | 120 s | 497, 460, 476 | 478 | 460 | 135–250 |
+| `num_full_subsolvers: 1` | 120 s | 414, 442, 397 | 418 | 397 | 0 |
+| `num_full_subsolvers: 3` | 120 s | 452, 482, 422 | 452 | 422 | 0 |
+| `linearization_level: 2` | 120 s | 509, 611, 475 | 532 | 475 | |
+| Default | 300 s | 472, 441, 460 | 458 | 441 | 243–268 |
+| `num_full_subsolvers: 1` | 300 s | 444, 411, 427 | 427 | 411 | 20 |
+
+- `linearization_level: 2` is **rejected**: worse than the default on mean and
+  best.
+- `num_full_subsolvers: 1` is **rejected** although it lowers the SpainSchool
+  mean by 60 at 120 s and 31 at 300 s. The parameter would apply to every solve
+  of the web app, and on `./gradlew :engine:benchmark` it loses optimality
+  proofs (below). `num_full_subsolvers: 3` gains less and was not benchmarked.
+
+The benchmark ran twice without and twice with `num_full_subsolvers: 1`
+(order: without, with, with, without), same machine and conditions:
+
+| Benchmark | Without, runs 1 / 2 | With, runs 1 / 2 |
+|---|---|---|
+| `OPTIMAL` solves (of the CP-SAT rows) | 18 / 18 | 12 / 17 |
+| Small seed 1, 10 s | `OPTIMAL` 0 / 0 | `FEASIBLE` 4 / 2 |
+| Small seed 3, 10 s | `OPTIMAL` 2 / 2 | `FEASIBLE` 8 / 12 |
+
+On the harder reference instance the scores moved both ways and stayed
+inconclusive.
+
+Model variants were compared earlier, on 120 s runs with another build job on
+the machine (1 minute load average 29–50), against default runs of 507, 687, 547
+and 695. Both are **rejected**: one Boolean per Session and Day in spread counts
+gave 976, 600 and 651, and the same plus an "any" Boolean for minimum 1 gave
+1236, 1238 and 1606.
+
+The spread between measurement days is large. Three further default runs at 60 s on a
+quiet machine (2026-12-31) gave 949, 1102 and 742, against 766, 654 and 594 the
+day before. Both days ran on battery with macOS Low Power Mode on, so the power
+mode does not explain it; it is the spread of 60 s runs.
+
+#### Final code, 60 s
+
+`./gradlew :engine:xhsttRun --rerun` on c7479a3 (engine code identical to
+`main` at 77205a7, before greedy repair), 2026-12-31 15:56–15:59, on AC power with Low Power Mode off,
+nothing else running, launched with the 1 minute load at 2.95. CPU sampled every
+15 s: the test JVM averaged 783 %, every other process 23 % (median, 50 % at
+most). Greedy `UNKNOWN` in 0.2 s; CP-SAT `FEASIBLE` at 60 s, 0 / 557, 0 / 563
+and 0 / 666 (load 2.80 → 21.53), each with no Verifier violation and our score
+equal to the XHSTT objective. Runs with Low Power Mode off (from round 2 of the
+comparison on) are not comparable with the earlier ones, which had it on and
+gave CP-SAT about two thirds of the CPU.
+
+#### Web time limit (proposal)
+
+The web app solves for 10 s by default and accepts 1 to 120 s. Nothing is
+changed here. Proposed:
+
+- **Default 60 s** instead of 10 s for an instance of this size: with Low Power
+  Mode off, the mean falls from 1457 at 10 s and 907 at 30 s to 595 at 60 s
+  (557, 563, 666) and 478 at 120 s. The
+  user can stop a solve early and keep the best timetable.
+- **Keep the 120 s maximum** unless longer unattended solves are wanted: in the
+  time-limit runs above, 600 s lowers the mean from 576 to 448 (22 % less) for
+  five times the wait.
 
 ### Courts
 

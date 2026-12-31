@@ -81,13 +81,17 @@ tasks.register<Test>("benchmark") {
 
 tasks.register<Test>("xhsttRun") {
   group = "verification"
-  description = "Solves XHSTT SpainSchool and prints its XHSTT cost (up to 60 s per solve)."
+  description =
+      "Solves XHSTT SpainSchool and prints its XHSTT cost " +
+          "(up to -PxhsttLimitSeconds per solve, 60 s by default)."
   testClassesDirs = sourceSets.test.get().output.classesDirs
   classpath = sourceSets.test.get().runtimeClasspath
   inputs.files(downloadXhstt)
   systemProperty(
       "xhstt.spainSchool",
       layout.buildDirectory.file("xhstt/SpainSchool.xml").get().asFile.absolutePath)
+  systemProperty(
+      "xhstt.limitSeconds", providers.gradleProperty("xhsttLimitSeconds").getOrElse("60"))
   jvmArgs(nativeAccess)
   useJUnitPlatform { includeTags("xhsttRun") }
   testLogging.showStandardStreams = true

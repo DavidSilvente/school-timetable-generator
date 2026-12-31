@@ -38,7 +38,9 @@ import org.junit.jupiter.api.Test;
 @Tag("xhsttRun")
 class XhsttRunTest {
 
-  private static final SolveOptions LIMIT = new SolveOptions(Duration.ofSeconds(60));
+  /** {@code -PxhsttLimitSeconds}, 60 s by default. */
+  private static final SolveOptions LIMIT =
+      new SolveOptions(Duration.ofSeconds(Long.getLong("xhstt.limitSeconds", 60)));
 
   @Test
   void solvesSpainSchool() throws IOException, InterruptedException {
