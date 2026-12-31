@@ -195,7 +195,7 @@ async function regenerate(routes: Parameters<typeof fakeFetch>[0] = {}) {
   expect(FakeEventSource.last.url).toBe('/api/solves/s2/events');
   const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
   expect(post?.[0]).toBe('/api/timetables/tt1/regenerations');
-  expect(post?.[1]?.body).toBe('{"timeLimitSeconds":10}');
+  expect(post?.[1]?.body).toBe('{"timeLimitSeconds":60}');
   expect(post?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
   return fetch;
 }

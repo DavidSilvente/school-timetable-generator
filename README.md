@@ -29,7 +29,7 @@ docker compose down      # add -v to delete the data too
 ## Demo
 
 1. Open <http://localhost:8080> and import [`samples/ies-pequeno.json`](samples/ies-pequeno.json), a synthetic school with 6 class groups and 10 teachers. The same school can be imported from the CSV files in [`samples/ies-pequeno-csv/`](samples/ies-pequeno-csv/) ([format](docs/csv-import.md)).
-2. Open the problem and press "Generar horario" (time limit 10 s by default).
+2. Open the problem and press "Generar horario" (time limit 60 s by default; "Detener" stops earlier and keeps the best timetable found).
 3. Browse the grid by Grupo, Profesor or Aula.
 4. Drag a Session to another cell: while dragging, the cells where it breaks no hard constraint are green and the rest red (a red cell still accepts the drop and shows the conflict), and the conflicts and score panels are recomputed. With the keyboard, Tab to a Session, pick it up with Enter or Space, move it with the arrows, drop it with Enter or cancel with Escape.
 5. Check the "Puntuación" panel: the penalty per constraint, and the sessions that cause each one.
