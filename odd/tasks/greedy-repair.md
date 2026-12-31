@@ -20,7 +20,7 @@ Non-goals: partial timetables when even the repair fails; web, CSV and UI change
   - Give-up bound: SpainSchool (445 groups) needs 304 moves, longest stall 9; the factor is 100 per group (44 500 moves). Largest ratio seen among the greedy tests' repairs: 83 moves on 64 groups (1.3 per group).
   - `./gradlew check --rerun-tasks`: 178 s on 77205a7, 171 s with the change (load 11–21).
   - Fix 7989361 (independent verification, advisory F1 elevated by the parent): RED `tiny(new Random(92))` and its `GreedyRepairTest` case `UNKNOWN`. GREEN: both `FEASIBLE`; one uncommitted run of `SpreadBruteForceTest` over 3000 seeds had 0 false `UNKNOWN` (68 s with build); `./gradlew check` (151 s) and `:engine:xhsttTest` pass, SpainSchool greedy 0 / 6367 in 0.71 s.
-- T2 timed `xhsttRun` with greedy (parent, no other build alongside, CPU sampled), `docs/xhstt.md` greedy figures. Route: parent.
+- [x] T2 timed `xhsttRun` with greedy (parent, no other build alongside, CPU sampled), `docs/xhstt.md` greedy figures. Route: parent. Evidence: `./gradlew :engine:xhsttRun --rerun` on ef5a253, 2026-12-31 02:59-03:03, load 2.20 → 30.95, test JVM 688 %, others median 44 %: greedy `FEASIBLE` 0.9 s, 0 / 6367; CP-SAT `FEASIBLE` 0 / 970, 1182, 1011. Control runs (scratch harness, same quiet conditions, 60 s): this branch with hint 953, 736, 677 and without 1209, 797, 1165; `main` 949, 1102, 742. The hint does not degrade CP-SAT; the spread of 60 s runs does (L7).
 
 ## Log
 
@@ -76,3 +76,4 @@ Pendientes conocidos, fuera de esta ola:
 - L4 (2026-12-31) `GreedySolverTest#isUnknownWhenItMissesAHardSpreadMinimum` asserted `UNKNOWN` on an instance S3 requires to repair; it is now `repairsAMissedHardSpreadMinimum`. The other existing tests are unchanged.
 - L5 (2026-12-31) Repair is an iterative forward search over the groups of Sessions that share a start, with conflict-based statistics and fixed-seed tie-breaks (`Repair`). The warm-start share is floored at 1 ns, since `SolveOptions` rejects zero.
 - L6 (2026-12-31) `Repair.bestMove` priced removals and the hard shortfall alike, so a tie let the soft cost keep a start that missed a minimum, and the search cycled until the stall. The shortfall now outweighs any removals (7989361).
+- L7 Parent (2026-12-31): the first quiet run of this branch (CP-SAT 970–1182 vs 594–766 in docs/xhstt.md from 2026-12-30) looked like a regression from the new greedy hint. Alternating runs with and without the hint on this branch and three runs of `main` the same morning showed the same spread (677–1209 vs 742–1102), mostly `last-hour`; the hint stays.

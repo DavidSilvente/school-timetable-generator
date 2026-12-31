@@ -113,8 +113,30 @@ with no hard violation and a Soft score equal to the solver's objective, and in
 these three runs it also equals the XHSTT objective. CP-SAT no longer proves
 optimality within 60 s; other time limits were not measured. In that run greedy
 had no backtracking and found no complete timetable; it has since gained a
-repair phase ([formalization](formalization.md) § 5, Warm start), and the
-table has not been measured again.
+repair phase ([formalization](formalization.md) § 5, Warm start), measured
+below.
+
+### Greedy repair
+
+`./gradlew :engine:xhsttRun --rerun` on `feat/greedy-repair` (ef5a253) on
+2026-12-31, same machine, no other build or test alongside, launched with the
+1 minute load below 3. CPU sampled every 15 s: the test JVM averaged 688 %,
+every other process 44 % (median, 152 % at most).
+
+| Solve | `uptime` before → after (1 / 5 / 15 min) | Status, time | Our score | XHSTT cost |
+|---|---|---|---|---|
+| Greedy | 2.20 2.67 4.73 → 2.20 2.67 4.73 | `FEASIBLE`, 0.9 s | 6367 | 0 / 6367 |
+| CP-SAT 1 | 2.08 2.63 4.69 → 15.90 6.45 5.97 | `FEASIBLE`, 60.2 s | 970 | 0 / 970 |
+| CP-SAT 2 | 15.90 6.45 5.97 → 21.09 9.57 7.17 | `FEASIBLE`, 60.2 s | 1182 | 0 / 1182 |
+| CP-SAT 3 | 21.09 9.57 7.17 → 30.95 14.38 9.12 | `FEASIBLE`, 60.1 s | 1011 | 0 / 1011 |
+
+Greedy now returns a complete timetable with no hard violation, so a solve
+always has one to return and CP-SAT starts from its hint. The CP-SAT figures
+are worse than the 594–766 above, but that is the spread of 60 s runs, not the
+hint: in the same quiet conditions, `main` (77205a7) gave 949, 1102 and 742,
+and this branch, alternating runs with and without the hint, gave 953, 736 and
+677 with it and 1209, 797 and 1165 without it. Most of the spread is
+`last-hour`, from 100 to 700 in these runs.
 
 | Stage | XHSTT objective | Infeasibility |
 |---|---|---|
