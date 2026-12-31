@@ -122,7 +122,9 @@ The reference instance has 225 Lessons (an XHSTT "event" is a Lesson) and
 Without a Reference timetable, `CpSatSolver` now runs the greedy baseline
 first (under 0.1 s, charged to the time limit), passes its timetable to
 CP-SAT as `addHint`, and returns the greedy timetable when CP-SAT has none or
-a worse one. The hint alone was not enough: in a first rerun CP-SAT still
+a worse one. (Greedy has since gained a repair phase for when its construction
+gets stuck, and a share of at most 25 % of the time limit; see
+[formalization](formalization.md) § 5.) The hint alone was not enough: in a first rerun CP-SAT still
 returned `UNKNOWN` at 1 s on the reference instance and 701 vs 116 at 1 s on
 medium seed 2. An `INFEASIBLE` proof is never replaced.
 

@@ -199,7 +199,12 @@ there is no hard score level (ADR-0001).
   engine spike and dropped: slower to a first solution and worse scores
   ([spike report](spike-report.md#encodings-of-h1h3-formalization-5)).
 - **Warm start.** The Reference timetable seeds `addHint` on $x$ and $z$;
-  without one, the greedy baseline's timetable does.
+  without one, the greedy baseline's timetable does. Greedy gets at most 25 % of
+  the time limit and CP-SAT what greedy did not use. Greedy first builds without
+  going back; if it gets stuck or misses a hard constraint, it repairs (iterative
+  forward search: remove the Sessions in the way and place them again) until the
+  timetable is feasible, its share ends, or it gives up after 100 moves per group
+  of Sessions without progress.
 - **Minimal changes first** (regeneration, PRD FR-5). With a Reference, the
   solver can minimize lexicographically: phase 1 minimizes the number of
   changed Sessions $\sum_s m_s$ (defined as S4, also when $w_4 = 0$); phase 2
