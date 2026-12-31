@@ -49,6 +49,9 @@ class SpreadBruteForceTest {
       OptionalLong best = cheapest(problem, new ArrayList<>());
 
       SolveResult greedy = new GreedySolver().solve(problem, OPTIONS);
+      if (best.isPresent()) {
+        assertThat(greedy.status()).as("greedy, seed %d", seed).isEqualTo(SolveStatus.FEASIBLE);
+      }
       if (greedy.timetable().isPresent()) {
         VerificationReport report = verify(problem, greedy);
         assertThat(report.violations()).as("greedy, seed %d", seed).isEmpty();

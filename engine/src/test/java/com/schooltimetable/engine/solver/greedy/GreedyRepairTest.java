@@ -144,6 +144,30 @@ class GreedyRepairTest {
     repaired(problem);
   }
 
+  /** The hard minimum only holds with both Sessions on Tuesday, where another Lesson sits. */
+  @Test
+  void movesTheOtherLessonOutOfTheOnlyDayThatMeetsAHardMinimum() {
+    Problem problem =
+        problem()
+            .grid(
+                new TimeGrid(
+                    List.of("Mon", "Tue", "Wed"),
+                    List.of(new Period("P1", false), new Period("P2", false))))
+            .teacher("T0")
+            .teacher("T1")
+            .classGroup("G0", 20)
+            .classGroup("G1", 20)
+            .weights(0, 1, 0, 0)
+            .lesson("L0", "T0", "G1", 1, 1)
+            .lesson("L1", "T0", "G0", 1, 1)
+            .softSpread("R0", 6, List.of("L1"), limit(0, 0, 2, 1))
+            .hardSpread(
+                "R1", List.of("L0"), limit(2, 2, 1, 2, 0), limit(2, 2, 2, 1), limit(2, 3, 1, 0))
+            .build();
+
+    repaired(problem);
+  }
+
   @Test
   void tellsApartTwoHardSpreadRulesWithTheSameLimit() {
     Problem problem =

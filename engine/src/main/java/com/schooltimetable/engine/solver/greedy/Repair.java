@@ -33,6 +33,11 @@ final class Repair {
   /** SpainSchool (445 groups) stalls for 9 moves at most. */
   private static final long STALL_PER_GROUP = 100;
 
+  /**
+   * Above the price of any removals, so a start that misses a hard minimum never ties with them.
+   */
+  private static final long SHORTFALL_PRICE = 1L << 32;
+
   private record Removal(int by, Slot start, int removed) {}
 
   /** A start for a group, its Rooms and the groups that must leave. */
@@ -181,7 +186,7 @@ final class Repair {
         chosen.add(bestRooms);
       }
       boolean possible = chosen.size() == groups.get(g).sessions().size();
-      long price = price(g, start, removed) + timetable.shortfall();
+      long price = price(g, start, removed) + SHORTFALL_PRICE * timetable.shortfall();
       groups.get(g).sessions().subList(0, chosen.size()).forEach(timetable::remove);
       restore(removed);
       if (!possible) {
