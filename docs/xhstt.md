@@ -233,16 +233,29 @@ gave 976, 600 and 651, and the same plus an "any" Boolean for minimum 1 gave
 
 The spread between measurement days is large. Three further default runs at 60 s on a
 quiet machine (2026-12-31) gave 949, 1102 and 742, against 766, 654 and 594 the
-day before; the cause of the difference is not known (the power source and power
-mode were not recorded).
+day before. Both days ran on battery with macOS Low Power Mode on, so the power
+mode does not explain it; it is the spread of 60 s runs.
+
+#### Final code, 60 s
+
+`./gradlew :engine:xhsttRun --rerun` on c7479a3 (engine code identical to
+`main` at 77205a7), 2026-12-31 15:56–15:59, on AC power with Low Power Mode off,
+nothing else running, launched with the 1 minute load at 2.95. CPU sampled every
+15 s: the test JVM averaged 783 %, every other process 23 % (median, 50 % at
+most). Greedy `UNKNOWN` in 0.2 s; CP-SAT `FEASIBLE` at 60 s, 0 / 557, 0 / 563
+and 0 / 666 (load 2.80 → 21.53), each with no Verifier violation and our score
+equal to the XHSTT objective. Runs with Low Power Mode off (from round 2 of the
+comparison on) are not comparable with the earlier ones, which had it on and
+gave CP-SAT about two thirds of the CPU.
 
 #### Web time limit (proposal)
 
 The web app solves for 10 s by default and accepts 1 to 120 s. Nothing is
-changed here. Proposed, pending a quiet 60 s point of the final code:
+changed here. Proposed:
 
-- **Default 60 s** instead of 10 s for an instance of this size: the measured
-  mean falls from 1457 at 10 s and 907 at 30 s to 594–1102 per run at 60 s. The
+- **Default 60 s** instead of 10 s for an instance of this size: with Low Power
+  Mode off, the mean falls from 1457 at 10 s and 907 at 30 s to 595 at 60 s
+  (557, 563, 666) and 478 at 120 s. The
   user can stop a solve early and keep the best timetable.
 - **Keep the 120 s maximum** unless longer unattended solves are wanted: in the
   time-limit runs above, 600 s lowers the mean from 576 to 448 (22 % less) for

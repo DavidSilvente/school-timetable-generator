@@ -13,7 +13,7 @@ Branch `perf/xhstt-cpsat-search` from `origin/main` (77205a7), worktree `.worktr
 
 - [x] T1 S1, S3: `-PxhsttLimitSeconds` for `xhsttRun`; timed runs at 120, 300 and 600 s, 3 CP-SAT runs each, CPU sampled every 15 s. Route: parent. Evidence: L3. Commit: with T2.
 - [x] T2 S1, S2, S4: from L3, search and formulation experiments with the scratch harness (CP-SAT parameters; explicit per-Session Day Booleans for the spread-rule counts; leaner soft encodings only where the solver objective still equals the Verifier's Soft score). Keep a change only if interleaved runs against the baseline lower the XHSTT objective; `docs/xhstt.md` gets the time-limit curve and a proposal for the web limit (S2), measured also at 10 and 30 s. Route: worker (context backstop). Risk: item 3 (the CP-SAT model and parameters serve every solve of the web app). Status: done; no parameter or model change adopted (L4, L5, L6). Evidence: L5, L6.
-- T3 quiet timed `xhsttRun` of the final branch (parent, no other build alongside, CPU sampled). Route: parent.
+- [x] T3 quiet timed `xhsttRun` of the final branch (parent, no other build alongside, CPU sampled). Route: parent. Evidence: `./gradlew :engine:xhsttRun --rerun` on c7479a3, 2026-12-31 15:56-15:59, AC power, lowpowermode 0, load 2.80 → 21.53, test JVM 783 %, others median 23 %: greedy `UNKNOWN` 0.2 s; CP-SAT `FEASIBLE` 0 / 557, 563, 666; docs/xhstt.md "Final code, 60 s" and the web-limit proposal updated.
 
 ## Log
 
@@ -109,3 +109,4 @@ Pendientes conocidos, fuera de esta ola:
   - Raw tables: /tmp/xhstt-wave3/bench-{before,before2,after,after2}.md.
   - Not run: `:engine:xhsttTest` and `:engine:xhsttRun` (engine code identical to d637e2a).
   - The harness carries `@Tag("xhsttRun")`: a plain `./gradlew :engine:xhsttRun` in this worktree also runs it (T3: move it aside or filter to XhsttRunTest).
+- L7 Parent (2026-12-31): pmset shows lowpowermode 1 for both battery and AC settings until the user plugged in; the machine was on battery since 2026-12-30 19:28, so every run before round 2 of the T2 comparison had Low Power Mode on, and every run from round 2 on had it off. Front 1 changes no engine code: the branch delivers the diagnosis, `-PxhsttLimitSeconds` and the web-limit proposal (default 10 s → 60 s, maximum 120 s), which needs the user's decision.
