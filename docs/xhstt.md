@@ -178,6 +178,58 @@ above 335. There the gap to the best published solutions is mostly `100_3`
 against 80–90). The best bound CP-SAT proved in a 120 s run is 220, so the
 optimum lies between 220 and 335: time alone does not close the gap.
 
+#### 10 and 30 s
+
+Default parameters, with the harness of the experiments below and another build
+job on the machine (1 minute load average 25–30), so these points are not
+comparable with the table above and probably overstate the cost.
+
+| Limit | XHSTT objective, runs 1–3 | Mean |
+|---|---|---|
+| 10 s | 4107, 3506, 2637 | 3417 |
+| 30 s | 1575, 1779, 1342 | 1565 |
+
+Most of the difference is `last-hour`: 1900–3300 at 10 s and 700–1000 at 30 s.
+
+#### Search and formulation experiments
+
+No parameter or model change is adopted: the comparison on a quiet machine is
+pending. The runs below (2026-12-31) used a harness that is not committed, a
+120 s limit and the same model mapping. They ran with another build job on the
+machine (1 minute load average at each start in the last column), so they only
+suggest what to measure again.
+
+| Variant | Runs | XHSTT objective | Mean | Best | Load |
+|---|---|---|---|---|---|
+| Default | 4 | 507, 687, 547, 695 | 609 | 507 | 4–43 |
+| `linearization_level: 2` | 2 | 500, 645 | 573 | 500 | 48 |
+| `num_full_subsolvers: 3` | 2 | 552, 439 | 496 | 439 | 41 |
+| Model: one Boolean per Session and Day in spread counts | 3 | 976, 600, 651 | 742 | 600 | 30–33 |
+| Model: the same, plus an "any" Boolean for minimum 1 | 3 | 1236, 1238, 1606 | 1360 | 1236 | 29–50 |
+
+- The two model variants are **rejected**: both were worse than the default on
+  mean and best, the second by more than twice.
+- The two parameters are **undecided**: two runs each are inside the spread of
+  the default. `num_full_subsolvers: 3` also reported a bound of 0 in both runs,
+  where the default proves 140–216, so adopting it must be checked against
+  instances where the solver now proves `OPTIMAL`.
+
+The spread between runs is large. Three further default runs at 60 s on a quiet
+machine (2026-12-31) gave 949, 1102 and 742, against 766, 654 and 594 the day
+before; the cause of the difference is not known (the power source and power
+mode were not recorded).
+
+#### Web time limit (proposal)
+
+The web app solves for 10 s by default and accepts 1 to 120 s. Nothing is
+changed here. Proposed, to be confirmed with quiet 10 and 30 s points:
+
+- **Default 60 s** instead of 10 s for an instance of this size: the measured
+  cost falls from thousands at 10 s to 594–1102 at 60 s. The user can stop a
+  solve early and keep the best timetable.
+- **Keep the 120 s maximum** unless longer unattended solves are wanted: 600 s
+  lowers the mean from 576 to 448 (22 % less) for five times the wait.
+
 ### Courts
 
 The gyms and courts are Room roles, so the solver keeps both free for the 17
