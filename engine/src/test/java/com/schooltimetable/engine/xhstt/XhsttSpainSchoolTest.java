@@ -9,7 +9,9 @@ import com.schooltimetable.engine.model.SpreadRule;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
+import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.cpsat.CpSatSolver;
+import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import java.io.IOException;
 import java.io.InputStream;
@@ -146,6 +148,26 @@ class XhsttSpainSchoolTest {
         .extracting(XhsttSolution.SolutionEvent::event)
         .allMatch(instance.events()::containsKey);
     assertThat(XhsttEvaluator.evaluate(instance, solution).infeasibility()).isZero();
+  }
+
+  /** 15 s is the greedy share of a 60 s CP-SAT solve. */
+  @Test
+  void greedyAloneReturnsACompleteFeasibleTimetable() {
+    XhsttInstance instance = archive.instances().getFirst();
+    XhsttImport imported = XhsttImport.of(instance);
+    Problem problem = imported.problem();
+
+    SolveResult result =
+        new GreedySolver().solve(problem, new SolveOptions(Duration.ofSeconds(15)));
+
+    System.out.printf("greedy: %s in %d ms%n", result.status(), result.elapsed().toMillis());
+    assertThat(result.status()).isEqualTo(SolveStatus.FEASIBLE);
+    Timetable timetable = result.timetable().orElseThrow();
+    assertThat(timetable.assignments()).hasSameSizeAs(problem.sessions());
+    assertThat(TimetableVerifier.verify(problem, timetable).violations()).isEmpty();
+    XhsttCost cost = XhsttEvaluator.evaluate(instance, imported.solution(timetable));
+    System.out.printf("greedy: %d / %d%n", cost.infeasibility(), cost.objective());
+    assertThat(cost.infeasibility()).isZero();
   }
 
   private static String firstRoom(Problem problem, String type) {

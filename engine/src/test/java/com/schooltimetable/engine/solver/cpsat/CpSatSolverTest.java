@@ -695,6 +695,29 @@ class CpSatSolverTest {
     assertThat(result.objective()).isEqualTo(greedy.objective());
   }
 
+  /**
+   * 600 Lessons of one Class group for 35 Slots: the greedy repair is far from giving up when its
+   * share of the time limit ends.
+   */
+  @Test
+  void theGreedyWarmStartTakesAtMostAQuarterOfTheTimeLimit() {
+    ProblemBuilder builder = problem().grid(grid(5, 7)).teacher("T").classGroup("A", 20);
+    IntStream.range(0, 600).forEach(i -> builder.lesson("L" + i, "T", "A", 1));
+    List<CpSolver> runs = new ArrayList<>();
+    CpSatSolver solver =
+        new CpSatSolver(() -> {
+          CpSolver run = new CpSolver();
+          runs.add(run);
+          return run;
+        });
+
+    SolveResult result = solver.solve(builder.build(), new SolveOptions(Duration.ofSeconds(4)));
+
+    assertThat(result.timetable()).isEmpty();
+    // 3 s are left after a greedy share of 1 s; the margin covers building the model.
+    assertThat(runs.getFirst().getParameters().getMaxTimeInSeconds()).isBetween(1.5, 3.0);
+  }
+
   // FR-1 AC2
 
   @Test

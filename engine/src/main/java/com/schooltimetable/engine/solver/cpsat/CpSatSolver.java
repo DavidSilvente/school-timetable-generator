@@ -152,16 +152,24 @@ public final class CpSatSolver implements Solver {
 
   /**
    * Without a Reference timetable, CP-SAT's first solutions are worse than the greedy baseline
-   * (docs/spike-report.md, criterion 2), so the greedy timetable seeds the search. It takes well
-   * under a second and counts against the time limit. CP-SAT may also stop before adopting the hint
-   * or with a worse solution, so the greedy timetable stays the best until it is improved.
+   * (docs/spike-report.md, criterion 2), so the greedy timetable seeds the search. Greedy gets at
+   * most a quarter of the time limit, and what it takes counts against it. CP-SAT may also stop
+   * before adopting the hint or with a worse solution, so the greedy timetable stays the best until
+   * it is improved.
    */
   private static void warmStart(
       Problem problem, SolveOptions options, Cancellation cancellation, BestSoFar best) {
     if (problem.reference().isPresent()) {
       return;
     }
-    SolveResult greedy = new GreedySolver().solve(problem, options, progress -> {}, cancellation);
+    Duration share = options.timeLimit().dividedBy(4);
+    SolveResult greedy =
+        new GreedySolver()
+            .solve(
+                problem,
+                new SolveOptions(share.isZero() ? Duration.ofNanos(1) : share),
+                progress -> {},
+                cancellation);
     greedy.timetable().ifPresent(t -> best.offer(0, greedy.objective().getAsLong(), () -> t));
   }
 }

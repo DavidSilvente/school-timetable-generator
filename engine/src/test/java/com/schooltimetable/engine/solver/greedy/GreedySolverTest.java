@@ -341,7 +341,7 @@ class GreedySolverTest {
   }
 
   @Test
-  void isUnknownWhenItMissesAHardSpreadMinimum() {
+  void repairsAMissedHardSpreadMinimum() {
     Problem problem =
         problem()
             .teacher("ana")
@@ -350,7 +350,7 @@ class GreedySolverTest {
             .hardSpread("r", List.of("math"), limit(1, 1, 4))
             .build();
 
-    assertUnknown(solve(problem));
+    assertThat(solved(problem)).extracting(a -> a.start().day()).containsExactly(4);
   }
 
   @Test
