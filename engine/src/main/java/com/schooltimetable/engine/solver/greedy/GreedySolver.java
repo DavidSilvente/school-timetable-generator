@@ -6,6 +6,7 @@ import com.schooltimetable.engine.model.Problem;
 import com.schooltimetable.engine.model.Room;
 import com.schooltimetable.engine.model.RoomChoices;
 import com.schooltimetable.engine.model.Session;
+import com.schooltimetable.engine.model.SessionId;
 import com.schooltimetable.engine.model.SimultaneousBlock;
 import com.schooltimetable.engine.model.Slot;
 import com.schooltimetable.engine.model.Timetable;
@@ -21,6 +22,7 @@ import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,9 +35,12 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 /**
- * Greedy construction baseline: deterministic, no search and no backtracking. Pinned Sessions go
- * first, then the Sessions a Pin forces on its Block partners, then Lessons with the fewest
- * feasible starts.
+ * Greedy construction with a repair phase, deterministic when it ends before the time limit. The
+ * construction places pinned Sessions first, then the Sessions a Pin forces on its Block partners,
+ * then Lessons with the fewest feasible starts, without going back. When it gets stuck or misses a
+ * hard constraint, {@link Repair} goes on from there until the timetable is complete and feasible;
+ * the result is {@code UNKNOWN} if the time limit or a cancellation comes first, if the repair
+ * stops making progress, or if no timetable is possible.
  */
 public final class GreedySolver implements Solver {
 
@@ -55,7 +60,7 @@ public final class GreedySolver implements Solver {
   }
 
   /** Sessions that must share a start: one per Lesson of a Block, or a single Session. */
-  private record Together(List<Session> sessions, Optional<Slot> fixedStart) {}
+  record Together(List<Session> sessions, Optional<Slot> fixedStart) {}
 
   /** A Lesson, or all the Lessons of a Block. */
   private record Unit(String id, List<Together> forced, List<Together> free) {}
@@ -71,6 +76,7 @@ public final class GreedySolver implements Solver {
     private final long started = System.nanoTime();
     private final PartialTimetable timetable;
     private final List<Slot> slots;
+    private final Map<SessionId, List<List<String>>> usableRooms = new HashMap<>();
 
     Construction(Problem problem, Duration timeLimit, Cancellation cancellation) {
       this.problem = problem;
@@ -87,8 +93,22 @@ public final class GreedySolver implements Solver {
     }
 
     SolveResult run() {
-      if (!placeAll() || stopped()) {
+      Optional<List<Unit>> units = units();
+      if (units.isEmpty()) {
         return SolveResult.without(SolveStatus.UNKNOWN, elapsed());
+      }
+      List<Together> pins = pins();
+      Optional<SolveResult> constructed =
+          construct(pins, units.get()) ? feasible() : Optional.empty();
+      return constructed
+          .or(() -> repair(pins, units.get()) ? feasible() : Optional.empty())
+          .orElseGet(() -> SolveResult.without(SolveStatus.UNKNOWN, elapsed()));
+    }
+
+    /** The complete timetable, unless it misses a hard constraint or there was a stop. */
+    private Optional<SolveResult> feasible() {
+      if (stopped()) {
+        return Optional.empty();
       }
       Timetable result =
           new Timetable(
@@ -96,17 +116,16 @@ public final class GreedySolver implements Solver {
       VerificationReport report = TimetableVerifier.verify(problem, result);
       // Construction does not steer towards the minimum of a hard spread rule (H13).
       if (!report.isFeasible()) {
-        return SolveResult.without(SolveStatus.UNKNOWN, elapsed());
+        return Optional.empty();
       }
       long objective = report.softScore().total();
-      return new SolveResult(
-          SolveStatus.FEASIBLE, Optional.of(result), OptionalLong.of(objective), elapsed());
+      return Optional.of(
+          new SolveResult(
+              SolveStatus.FEASIBLE, Optional.of(result), OptionalLong.of(objective), elapsed()));
     }
 
-    private boolean placeAll() {
-      if (!placePins()) {
-        return false;
-      }
+    /** One unit per Block or unblocked Lesson, by id; empty if the Pins exceed the Sessions. */
+    private Optional<List<Unit>> units() {
       List<Unit> units = new ArrayList<>();
       Set<String> seen = new HashSet<>();
       for (Lesson lesson : problem.lessons()) {
@@ -122,11 +141,30 @@ public final class GreedySolver implements Solver {
         lessons.forEach(l -> seen.add(l.id()));
         Optional<Unit> unit = unit(lessons);
         if (unit.isEmpty()) {
-          return false;
+          return Optional.empty();
         }
         units.add(unit.get());
       }
       units.sort(Comparator.comparing(Unit::id));
+      return Optional.of(units);
+    }
+
+    /** The pinned Sessions; those that leave no choice of Room go first. */
+    private List<Together> pins() {
+      Comparator<Pin> order =
+          Comparator.<Pin>comparingInt(pin -> rooms(session(pin)).size())
+              .thenComparing(Pin::session);
+      return problem.pins().stream()
+          .sorted(order)
+          .map(pin -> new Together(List.of(session(pin)), Optional.of(pin.start())))
+          .toList();
+    }
+
+    /** Places group after group and stops at the first one that has no feasible start. */
+    private boolean construct(List<Together> pins, List<Unit> units) {
+      if (!pins.stream().allMatch(this::placeBest)) {
+        return false;
+      }
       for (Unit unit : units) {
         if (!unit.forced().stream().allMatch(this::placeBest)) {
           return false;
@@ -137,21 +175,28 @@ public final class GreedySolver implements Solver {
       for (Unit unit : units) {
         feasibleStarts.put(unit, feasibleStarts(unit));
       }
-      units.sort(Comparator.comparing(feasibleStarts::get));
-      return units.stream().allMatch(unit -> unit.free().stream().allMatch(this::placeBest));
+      return units.stream()
+          .sorted(Comparator.comparing(feasibleStarts::get))
+          .allMatch(unit -> unit.free().stream().allMatch(this::placeBest));
     }
 
-    /** Places every Pin; those that leave no choice of Room go first. */
-    private boolean placePins() {
-      Comparator<Pin> order =
-          Comparator.<Pin>comparingInt(pin -> rooms(session(pin)).size())
-              .thenComparing(Pin::session);
-      for (Pin pin : problem.pins().stream().sorted(order).toList()) {
-        if (!placeBest(new Together(List.of(session(pin)), Optional.of(pin.start())))) {
+    private boolean repair(List<Together> pins, List<Unit> units) {
+      List<Together> groups = new ArrayList<>(pins);
+      units.forEach(unit -> groups.addAll(unit.forced()));
+      units.forEach(unit -> groups.addAll(unit.free()));
+      // The starts each group could take in an empty week.
+      PartialTimetable empty = new PartialTimetable(problem);
+      List<List<Slot>> domains = new ArrayList<>();
+      for (Together group : groups) {
+        if (stopped()) {
           return false;
         }
+        domains.add(
+            group.fixedStart().map(List::of).orElse(slots).stream()
+                .filter(start -> tryAt(empty, group, start).isPresent())
+                .toList());
       }
-      return true;
+      return new Repair(timetable, groups, domains, this::rooms, this::stopped).run();
     }
 
     private Session session(Pin pin) {
@@ -163,6 +208,10 @@ public final class GreedySolver implements Solver {
      * choice if none is due.
      */
     private List<List<String>> rooms(Session session) {
+      return usableRooms.computeIfAbsent(session.id(), id -> usableRooms(session));
+    }
+
+    private List<List<String>> usableRooms(Session session) {
       Lesson lesson = session.lesson();
       long students =
           lesson.studentSetIds().stream()
@@ -264,7 +313,8 @@ public final class GreedySolver implements Solver {
     /** The fewest feasible starts among the unit's free groups. */
     private int feasibleStarts(Unit unit) {
       return unit.free().stream()
-          .mapToInt(group -> (int) slots.stream().filter(s -> tryAt(group, s).isPresent()).count())
+          .mapToInt(group ->
+              (int) slots.stream().filter(s -> tryAt(timetable, group, s).isPresent()).count())
           .min()
           .orElse(0);
     }
@@ -276,7 +326,7 @@ public final class GreedySolver implements Solver {
         if (stopped()) {
           return false;
         }
-        Optional<Choice> choice = tryAt(group, start);
+        Optional<Choice> choice = tryAt(timetable, group, start);
         if (choice.isPresent() && (best == null || choice.get().cost() < best.cost())) {
           best = choice.get();
         }
@@ -291,7 +341,7 @@ public final class GreedySolver implements Solver {
     }
 
     /** The cheapest Rooms and total cost of the group at this start, leaving nothing placed. */
-    private Optional<Choice> tryAt(Together group, Slot start) {
+    private Optional<Choice> tryAt(PartialTimetable timetable, Together group, Slot start) {
       List<List<String>> chosen = new ArrayList<>();
       long total = 0;
       for (Session session : group.sessions()) {

@@ -14,11 +14,15 @@ import com.schooltimetable.engine.model.TimeGrid;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 /**
  * The Assignments placed so far, with the occupancy needed to check them and price the next one.
@@ -27,9 +31,20 @@ final class PartialTimetable {
 
   private record Placed(Session session, Assignment assignment) {}
 
+  /**
+   * What keeps a Session away from a start: the placed Sessions of which all, or at least one, must
+   * leave. With none, nothing that can leave makes room.
+   */
+  record Blockers(boolean all, List<Session> sessions) {
+    private static final Blockers NEVER = new Blockers(false, List.of());
+  }
+
+  /** One limit of a hard spread rule. */
+  record RuleLimit(SpreadRule rule, SpreadRule.Limit limit) {}
+
   private final Problem problem;
   private final TimeGrid grid;
-  private final Map<SessionId, Placed> placed = new HashMap<>();
+  private final Map<SessionId, Placed> placed = new LinkedHashMap<>();
   private final Map<Slot, List<Placed>> occupants = new HashMap<>();
   private final Map<String, int[][]> teacherBusy = new HashMap<>();
   private final Map<String, int[][]> classGroupBusy = new HashMap<>();
@@ -39,6 +54,9 @@ final class PartialTimetable {
 
   /** Per spread rule, the Sessions starting in the Days of each of its limits. */
   private final Map<String, int[]> spreadCounts = new HashMap<>();
+
+  /** The Sessions missing to reach the minimums of the hard spread rules. */
+  private int shortfall;
 
   PartialTimetable(Problem problem) {
     this.problem = problem;
@@ -50,7 +68,30 @@ final class PartialTimetable {
     for (SpreadRule rule : problem.spreadRules()) {
       rule.lessonIds()
           .forEach(id -> spreadRules.computeIfAbsent(id, k -> new ArrayList<>()).add(rule));
+      if (rule.isHard()) {
+        shortfall += rule.limits().stream().mapToInt(SpreadRule.Limit::minimum).sum();
+      }
     }
+  }
+
+  boolean isPlaced(SessionId id) {
+    return placed.containsKey(id);
+  }
+
+  int shortfall() {
+    return shortfall;
+  }
+
+  List<RuleLimit> shortfalls() {
+    List<RuleLimit> result = new ArrayList<>();
+    for (SpreadRule rule : problem.spreadRules()) {
+      for (int i = 0; rule.isHard() && i < rule.limits().size(); i++) {
+        if (spreadCounts(rule)[i] < rule.limits().get(i).minimum()) {
+          result.add(new RuleLimit(rule, rule.limits().get(i)));
+        }
+      }
+    }
+    return result;
   }
 
   Assignment assignment(SessionId id) {
@@ -62,22 +103,19 @@ final class PartialTimetable {
    * a maximum of H13.
    */
   boolean canPlace(Session session, Slot start, List<String> roomIds) {
-    if (!grid.fits(start, session.length()) || exceedsHardSpread(session, start.day())) {
+    if (!grid.fits(start, session.length()) || exceededSpread(session, start.day()) != null) {
       return false;
     }
     Lesson lesson = session.lesson();
-    if (!lesson.teacherIds().stream().allMatch(id -> withinHardLimits(id, start, session))) {
+    if (!lesson.teacherIds().stream().allMatch(id -> exceededLimit(id, start, session) == null)) {
       return false;
     }
     for (Slot slot : grid.occupied(start, session.length())) {
-      for (String teacherId : lesson.teacherIds()) {
-        if (problem.teacher(teacherId).orElseThrow().unavailable().contains(slot)) {
-          return false;
-        }
+      if (unavailable(lesson, slot)) {
+        return false;
       }
       for (Placed other : occupants.getOrDefault(slot, List.of())) {
-        if (clash(lesson, other.session().lesson())
-            || !Collections.disjoint(roomIds, other.assignment().roomIds())) {
+        if (clash(lesson, roomIds, other)) {
           return false;
         }
       }
@@ -85,16 +123,87 @@ final class PartialTimetable {
     return true;
   }
 
-  private boolean exceedsHardSpread(Session session, int day) {
+  /**
+   * Why {@link #canPlace} is false: first the clashes, then one exceeded maximum at a time, so ask
+   * again after removing them.
+   *
+   * @param movable the Sessions that may be removed
+   */
+  Blockers blockers(Session session, Slot start, List<String> roomIds, Predicate<Session> movable) {
+    if (!grid.fits(start, session.length())) {
+      return Blockers.NEVER;
+    }
+    Lesson lesson = session.lesson();
+    Set<Session> clashing = new LinkedHashSet<>();
+    for (Slot slot : grid.occupied(start, session.length())) {
+      if (unavailable(lesson, slot)) {
+        return Blockers.NEVER;
+      }
+      for (Placed other : occupants.getOrDefault(slot, List.of())) {
+        if (clash(lesson, roomIds, other)) {
+          clashing.add(other.session());
+        }
+      }
+    }
+    if (!clashing.isEmpty()) {
+      return new Blockers(true, List.copyOf(clashing));
+    }
+    RuleLimit spread = exceededSpread(session, start.day());
+    if (spread != null) {
+      return new Blockers(
+          false,
+          placedSessions(p ->
+              spread.rule().lessonIds().contains(p.session().lesson().id())
+                  && spread.limit().days().contains(p.assignment().start().day())));
+    }
+    for (String teacherId : lesson.teacherIds()) {
+      TeacherLimit limit = exceededLimit(teacherId, start, session);
+      if (limit != null) {
+        Predicate<Placed> taught = p -> p.session().lesson().teacherIds().contains(teacherId);
+        return switch (limit.kind()) {
+          case PERIODS_PER_DAY ->
+              new Blockers(
+                  false,
+                  placedSessions(taught.and(p -> p.assignment().start().day() == start.day())));
+          case DAYS ->
+              IntStream.range(0, grid.dayCount())
+                  .mapToObj(
+                      day -> placedSessions(taught.and(p -> p.assignment().start().day() == day)))
+                  .filter(day -> !day.isEmpty() && day.stream().allMatch(movable))
+                  .min(Comparator.comparingInt(List::size))
+                  .map(day -> new Blockers(true, day))
+                  .orElse(Blockers.NEVER);
+        };
+      }
+    }
+    return Blockers.NEVER;
+  }
+
+  private List<Session> placedSessions(Predicate<Placed> filter) {
+    return placed.values().stream().filter(filter).map(Placed::session).toList();
+  }
+
+  private boolean unavailable(Lesson lesson, Slot slot) {
+    return lesson.teacherIds().stream()
+        .anyMatch(id -> problem.teacher(id).orElseThrow().unavailable().contains(slot));
+  }
+
+  private boolean clash(Lesson lesson, List<String> roomIds, Placed other) {
+    return clash(lesson, other.session().lesson())
+        || !Collections.disjoint(roomIds, other.assignment().roomIds());
+  }
+
+  /** The limit of a hard spread rule that is already at its maximum on this Day, or null. */
+  private RuleLimit exceededSpread(Session session, int day) {
     for (SpreadRule rule : spreadRules.getOrDefault(session.lesson().id(), List.of())) {
       for (int i = 0; rule.isHard() && i < rule.limits().size(); i++) {
         SpreadRule.Limit limit = rule.limits().get(i);
         if (limit.days().contains(day) && spreadCounts(rule)[i] >= limit.maximum()) {
-          return true;
+          return new RuleLimit(rule, limit);
         }
       }
     }
-    return false;
+    return null;
   }
 
   /**
@@ -109,6 +218,11 @@ final class PartialTimetable {
         SpreadRule.Limit limit = rule.limits().get(i);
         if (limit.days().contains(day)) {
           long before = limit.deviation(counts[i]);
+          if (rule.isHard()) {
+            shortfall +=
+                Math.max(0, limit.minimum() - counts[i] - change)
+                    - Math.max(0, limit.minimum() - counts[i]);
+          }
           counts[i] += change;
           cost += (limit.deviation(counts[i]) - before) * rule.weight().orElse(0);
         }
@@ -117,8 +231,8 @@ final class PartialTimetable {
     return cost;
   }
 
-  /** H11 and H12, the Teacher being free in the Slots of the Session (H1). */
-  private boolean withinHardLimits(String teacherId, Slot start, Session session) {
+  /** The H11 or H12 limit the Session would break, the Teacher being free in its Slots (H1). */
+  private TeacherLimit exceededLimit(String teacherId, Slot start, Session session) {
     for (TeacherLimit limit : problem.teacher(teacherId).orElseThrow().limits()) {
       if (!limit.isHard()) {
         continue;
@@ -131,10 +245,10 @@ final class PartialTimetable {
             case PERIODS_PER_DAY -> periods + session.length();
           };
       if (limit.excess(value) > 0) {
-        return false;
+        return limit;
       }
     }
-    return true;
+    return null;
   }
 
   /** S5 and S6 for one Teacher. */
