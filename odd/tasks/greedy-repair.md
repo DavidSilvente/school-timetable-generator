@@ -16,6 +16,9 @@ Non-goals: partial timetables when even the repair fails; web, CSV and UI change
 ## Tasks
 
 - T1 S3–S5: repair phase in GreedySolver, 25 % warm-start budget in CpSatSolver, tests (unit tests on small stuck instances, the existing greedy and CP-SAT tests unchanged, SpainSchool in the `xhstt` tag), docs of S6 except the timed figure. Route: worker. Risk: item 3 (greedy and the warm start run in every solve of the web app).
+  - Done: a639691 (repair), eada75f (25 % share). RED: 5 stuck instances `UNKNOWN` on the base construction; give-up test took 1 min 0 s; budget test gave CP-SAT 0.0 s; equal-limit spread rules `UNKNOWN`. GREEN: `./gradlew check` and `:engine:xhsttTest` pass. SpainSchool greedy: `FEASIBLE`, XHSTT 0 / 6367, 0.76 s (load ~18).
+  - Give-up bound: SpainSchool (445 groups) needs 304 moves, longest stall 9; the factor is 100 per group (44 500 moves). Largest ratio seen among the greedy tests' repairs: 83 moves on 64 groups (1.3 per group).
+  - `./gradlew check --rerun-tasks`: 178 s on 77205a7, 171 s with the change (load 11–21).
 - T2 timed `xhsttRun` with greedy (parent, no other build alongside, CPU sampled), `docs/xhstt.md` greedy figures. Route: parent.
 
 ## Log
@@ -68,3 +71,6 @@ Pendientes conocidos, fuera de esta ola:
   - Web limit: "Decidir con la medición (Recomendado)" — "El frente 1 propone cifras con la curva 120/300/600 s; solo se cambia defecto/máximo si la curva lo justifica, en ese PR."
   - Greedy time: "Fase rápida + reparación ≤ 25 % (Recomendado)" — "Igual que hoy si completa; si no, repara hasta un 25 % del límite y deja el resto a CP-SAT. Con 10 s: 2,5 s como mucho."
   - Measurement: "3 por límite, ~52 min (Recomendado)" — "Mismo criterio que docs/xhstt.md (3 corridas); la variación entre corridas ya fue de 594 a 766."
+- L3 Parent decision (2026-12-31): option A, stall give-up, within the L2 upper bound. S3 amended with the third stop condition.
+- L4 (2026-12-31) `GreedySolverTest#isUnknownWhenItMissesAHardSpreadMinimum` asserted `UNKNOWN` on an instance S3 requires to repair; it is now `repairsAMissedHardSpreadMinimum`. The other existing tests are unchanged.
+- L5 (2026-12-31) Repair is an iterative forward search over the groups of Sessions that share a start, with conflict-based statistics and fixed-seed tie-breaks (`Repair`). The warm-start share is floored at 1 ns, since `SolveOptions` rejects zero.
