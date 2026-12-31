@@ -33,6 +33,8 @@ test('PRD §8 demo: import, generate, score, move, conflict, pin, regenerate, ex
   });
 
   await test.step('generate', async () => {
+    // The web default is 60 s; the demo keeps each solve at 10 s (playwright.config.ts).
+    await page.getByLabel('Tiempo límite (segundos)').fill('10');
     await page.getByRole('button', { name: 'Generar horario' }).click();
     await expect(page.getByRole('heading', { name: 'Horario', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: /^Grupo/ }).locator('option:checked')).toHaveText(group);
@@ -94,6 +96,7 @@ test('PRD §8 demo: import, generate, score, move, conflict, pin, regenerate, ex
 
   await test.step('regenerate with minimal changes', async () => {
     const previous = page.url();
+    await page.getByLabel('Tiempo límite (segundos)').fill('10');
     await page.getByRole('button', { name: 'Regenerar' }).click();
     await expect(page.getByText(/Regenerado a partir de horario anterior · \d+ (sesión cambiada|sesiones cambiadas)/)).toBeVisible();
     expect(page.url()).not.toBe(previous);
