@@ -111,7 +111,7 @@ whole limit.
 Costs are infeasibility / objective. Every CP-SAT timetable passed the Verifier
 with no hard violation and a Soft score equal to the solver's objective, and in
 these three runs it also equals the XHSTT objective. CP-SAT no longer proves
-optimality within 60 s; other time limits were not measured. Greedy has no
+optimality within 60 s; longer limits are under [Time limits](#time-limits). Greedy has no
 backtracking and found no complete timetable.
 
 | Stage | XHSTT objective | Infeasibility |
@@ -140,6 +140,43 @@ of the best published solution.
 | ClusterBusyTimes (all six) | 100 | 0 | 0 | 0 |
 | LimitBusyTimes | 100 | 0 | 0 | 0 |
 | **Total** | | **766** | **654** | **594** |
+
+### Time limits
+
+Measured on 77205a7 (2026-12-31), same machine, with
+`./gradlew :engine:xhsttRun --rerun -PxhsttLimitSeconds=<s>`: greedy plus three
+CP-SAT runs per limit, each limit started once the 1 minute load average was
+below 3. CPU was sampled every 15 s: the test JVM averaged 641 % while solving,
+all other processes together had a median of 51 % (p90 186 %, maximum 475 %,
+desktop applications), and no other build ran. The load average rises to 23–58
+from CP-SAT's own 10 workers.
+
+| Limit | XHSTT objective, runs 1–3 | Mean |
+|---|---|---|
+| 60 s (table above, 2026-12-30) | 766, 654, 594 | 671 |
+| 120 s | 667, 511, 549 | 576 |
+| 300 s | 555, 432, 474 | 487 |
+| 600 s | 447, 446, 451 | 448 |
+
+Every run was `FEASIBLE` with infeasibility 0, and every timetable passed the
+Verifier with our score equal to the solver's and the XHSTT objective. Greedy
+ended `UNKNOWN` in 0.4 s at every limit.
+
+| Constraint | 120 s | 300 s | 600 s |
+|---|---|---|---|
+| SpreadEvents `MWF_95` | 215 / 250 / 250 | 235 / 235 / 255 | 215 / 235 / 250 |
+| SpreadEvents `100_3` | 130 / 170 / 180 | 100 / 80 / 90 | 100 / 110 / 100 |
+| SpreadEvents `MWF_100` | 110 / 80 / 90 | 100 / 100 / 110 | 130 / 90 / 90 |
+| AvoidUnavailableTimes `last-hour` | 100 / 0 / 0 | 100 / 0 / 0 | 0 / 0 / 0 |
+
+The rest is 100 of one ClusterBusyTimes_305 in one 120 s run and at most 30 per
+run in `95_2`, `TWT_100`, `80_3` and `50_3`.
+
+Time helps up to about 600 s and then the cost flattens at 446–451, still 33 %
+above 335. There the gap to the best published solutions is mostly `100_3`
+(100–110 against 40–50), `MWF_95` (215–250 against 205) and `MWF_100` (90–130
+against 80–90). The best bound CP-SAT proved in a 120 s run is 220, so the
+optimum lies between 220 and 335: time alone does not close the gap.
 
 ### Courts
 
