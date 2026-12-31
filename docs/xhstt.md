@@ -180,55 +180,73 @@ optimum lies between 220 and 335: time alone does not close the gap.
 
 #### 10 and 30 s
 
-Default parameters, with the harness of the experiments below and another build
-job on the machine (1 minute load average 25–30), so these points are not
-comparable with the table above and probably overstate the cost.
+Default parameters, quiet machine on AC power, low power mode off (2026-12-31),
+with a harness that is not committed.
 
 | Limit | XHSTT objective, runs 1–3 | Mean |
 |---|---|---|
-| 10 s | 4107, 3506, 2637 | 3417 |
-| 30 s | 1575, 1779, 1342 | 1565 |
-
-Most of the difference is `last-hour`: 1900–3300 at 10 s and 700–1000 at 30 s.
+| 10 s | 1381, 1458, 1533 | 1457 |
+| 30 s | 1056, 910, 755 | 907 |
 
 #### Search and formulation experiments
 
-No parameter or model change is adopted: the comparison on a quiet machine is
-pending. The runs below (2026-12-31) used a harness that is not committed, a
-120 s limit and the same model mapping. They ran with another build job on the
-machine (1 minute load average at each start in the last column), so they only
-suggest what to measure again.
+No parameter or model change is adopted. Parameters were compared on 2026-12-31
+on AC power with low power mode off, interleaving the variants, each batch
+started with the 1 minute load average below 3 and nothing else running. A first
+120 s round ran in low power mode and is left out. Every run was `FEASIBLE`
+with no Verifier violation, infeasibility 0 and our objective equal to the XHSTT
+objective.
 
-| Variant | Runs | XHSTT objective | Mean | Best | Load |
+| Variant | Limit | XHSTT objective, runs 1–3 | Mean | Best | Best bound |
 |---|---|---|---|---|---|
-| Default | 4 | 507, 687, 547, 695 | 609 | 507 | 4–43 |
-| `linearization_level: 2` | 2 | 500, 645 | 573 | 500 | 48 |
-| `num_full_subsolvers: 3` | 2 | 552, 439 | 496 | 439 | 41 |
-| Model: one Boolean per Session and Day in spread counts | 3 | 976, 600, 651 | 742 | 600 | 30–33 |
-| Model: the same, plus an "any" Boolean for minimum 1 | 3 | 1236, 1238, 1606 | 1360 | 1236 | 29–50 |
+| Default | 120 s | 497, 460, 476 | 478 | 460 | 135–250 |
+| `num_full_subsolvers: 1` | 120 s | 414, 442, 397 | 418 | 397 | 0 |
+| `num_full_subsolvers: 3` | 120 s | 452, 482, 422 | 452 | 422 | 0 |
+| `linearization_level: 2` | 120 s | 509, 611, 475 | 532 | 475 | |
+| Default | 300 s | 472, 441, 460 | 458 | 441 | 243–268 |
+| `num_full_subsolvers: 1` | 300 s | 444, 411, 427 | 427 | 411 | 20 |
 
-- The two model variants are **rejected**: both were worse than the default on
-  mean and best, the second by more than twice.
-- The two parameters are **undecided**: two runs each are inside the spread of
-  the default. `num_full_subsolvers: 3` also reported a bound of 0 in both runs,
-  where the default proves 140–216, so adopting it must be checked against
-  instances where the solver now proves `OPTIMAL`.
+- `linearization_level: 2` is **rejected**: worse than the default on mean and
+  best.
+- `num_full_subsolvers: 1` is **rejected** although it lowers the SpainSchool
+  mean by 60 at 120 s and 31 at 300 s. The parameter would apply to every solve
+  of the web app, and on `./gradlew :engine:benchmark` it loses optimality
+  proofs (below). `num_full_subsolvers: 3` gains less and was not benchmarked.
 
-The spread between runs is large. Three further default runs at 60 s on a quiet
-machine (2026-12-31) gave 949, 1102 and 742, against 766, 654 and 594 the day
-before; the cause of the difference is not known (the power source and power
+The benchmark ran twice without and twice with `num_full_subsolvers: 1`
+(order: without, with, with, without), same machine and conditions:
+
+| Benchmark | Without, runs 1 / 2 | With, runs 1 / 2 |
+|---|---|---|
+| `OPTIMAL` solves (of the CP-SAT rows) | 18 / 18 | 12 / 17 |
+| Small seed 1, 10 s | `OPTIMAL` 0 / 0 | `FEASIBLE` 4 / 2 |
+| Small seed 3, 10 s | `OPTIMAL` 2 / 2 | `FEASIBLE` 8 / 12 |
+
+On the harder reference instance the scores moved both ways and stayed
+inconclusive.
+
+Model variants were compared earlier, on 120 s runs with another build job on
+the machine (1 minute load average 29–50), against default runs of 507, 687, 547
+and 695. Both are **rejected**: one Boolean per Session and Day in spread counts
+gave 976, 600 and 651, and the same plus an "any" Boolean for minimum 1 gave
+1236, 1238 and 1606.
+
+The spread between measurement days is large. Three further default runs at 60 s on a
+quiet machine (2026-12-31) gave 949, 1102 and 742, against 766, 654 and 594 the
+day before; the cause of the difference is not known (the power source and power
 mode were not recorded).
 
 #### Web time limit (proposal)
 
 The web app solves for 10 s by default and accepts 1 to 120 s. Nothing is
-changed here. Proposed, to be confirmed with quiet 10 and 30 s points:
+changed here. Proposed, pending a quiet 60 s point of the final code:
 
 - **Default 60 s** instead of 10 s for an instance of this size: the measured
-  cost falls from thousands at 10 s to 594–1102 at 60 s. The user can stop a
-  solve early and keep the best timetable.
-- **Keep the 120 s maximum** unless longer unattended solves are wanted: 600 s
-  lowers the mean from 576 to 448 (22 % less) for five times the wait.
+  mean falls from 1457 at 10 s and 907 at 30 s to 594–1102 per run at 60 s. The
+  user can stop a solve early and keep the best timetable.
+- **Keep the 120 s maximum** unless longer unattended solves are wanted: in the
+  time-limit runs above, 600 s lowers the mean from 576 to 448 (22 % less) for
+  five times the wait.
 
 ### Courts
 

@@ -12,7 +12,7 @@ Branch `perf/xhstt-cpsat-search` from `origin/main` (77205a7), worktree `.worktr
 ## Tasks
 
 - [x] T1 S1, S3: `-PxhsttLimitSeconds` for `xhsttRun`; timed runs at 120, 300 and 600 s, 3 CP-SAT runs each, CPU sampled every 15 s. Route: parent. Evidence: L3. Commit: with T2.
-- T2 S1, S2, S4: from L3, search and formulation experiments with the scratch harness (CP-SAT parameters; explicit per-Session Day Booleans for the spread-rule counts; leaner soft encodings only where the solver objective still equals the Verifier's Soft score). Keep a change only if interleaved runs against the baseline lower the XHSTT objective; `docs/xhstt.md` gets the time-limit curve and a proposal for the web limit (S2), measured also at 10 and 30 s. Route: worker (context backstop). Risk: item 3 (the CP-SAT model and parameters serve every solve of the web app). Status: measurement pending AC power with low power mode off; model variants rejected, parameters undecided, web proposal drafted (L4).
+- [x] T2 S1, S2, S4: from L3, search and formulation experiments with the scratch harness (CP-SAT parameters; explicit per-Session Day Booleans for the spread-rule counts; leaner soft encodings only where the solver objective still equals the Verifier's Soft score). Keep a change only if interleaved runs against the baseline lower the XHSTT objective; `docs/xhstt.md` gets the time-limit curve and a proposal for the web limit (S2), measured also at 10 and 30 s. Route: worker (context backstop). Risk: item 3 (the CP-SAT model and parameters serve every solve of the web app). Status: done; no parameter or model change adopted (L4, L5, L6). Evidence: L5, L6.
 - T3 quiet timed `xhsttRun` of the final branch (parent, no other build alongside, CPU sampled). Route: parent.
 
 ## Log
@@ -95,3 +95,17 @@ Pendientes conocidos, fuera de esta ola:
   - 10 s (4107, 3506, 2637) and 30 s (1575, 1779, 1342) measured only under load; S2 still needs quiet points. docs/xhstt.md holds the web proposal (default 60 s, keep maximum 120 s); SolveController/SolveForm unchanged.
   - Measurement stopped by parent decision: the Mac was on battery (27 %) with `lowpowermode 1`. No run was made in that state by this worker.
   - Ready for relaunch: untracked harness engine/src/test/java/com/schooltimetable/engine/solver/cpsat/XhsttSearchExperiment.java; /tmp/xhstt-wave3/plan-r1..r4.txt (one interleaved 120 s round each: default, `linearization_level: 2`, `num_full_subsolvers: 3`, `num_full_subsolvers: 1`) and plan-web.txt (10 and 30 s, 3 each). Copy one to plan.txt per call; record `pmset -g batt` and `pmset -g | grep lowpowermode` per batch. Then the best one or two against default at 300 s x 3; adopt only if mean and best both win at both limits.
+- L5 T2 quiet comparison (parent, 2026-12-31), harness XhsttSearchExperiment, AC power. Round r1 ran with lowpowermode 1 (test JVM ~640 % CPU) and is not comparable; from r2 on lowpowermode 0 (test JVM ~960 %). Each round interleaves the variants; launched with 1-min load < 3, nothing else running.
+  - 120 s, r1 (lowpowermode 1): base 744, linearization_level 2 468, num_full_subsolvers 3 472, num_full_subsolvers 1 452.
+  - 120 s, r2-r4 (lowpowermode 0): base 497, 460, 476 (mean 478, best 460, bound 135-250); num_full_subsolvers 1: 414, 442, 397 (mean 418, best 397, bound 0); num_full_subsolvers 3: 452, 482, 422 (mean 452, best 422, bound 0); linearization_level 2: 509, 611, 475 (mean 532, best 475) -> rejected.
+  - 300 s, interleaved, 10:35 (base run 1) and 14:48-15:14 (load 2.87 -> 14.94, 64 % charging, lowpowermode 0): base 472, 441, 460 (mean 458, best 441, bound 243-268); num_full_subsolvers 1: 444, 411, 427 (mean 427, best 411, bound 20).
+  - Web points, default params, lowpowermode 0: 10 s 1381, 1458, 1533; 30 s 1056, 910, 755.
+  Every run: FEASIBLE, 0 Verifier violations, XHSTT infeasibility 0, our objective = XHSTT objective.
+  Reading: num_full_subsolvers 1 beats the default on mean and best at 120 s and 300 s (about -60 and -30); it leaves fewer full-problem workers, so the best bound stays at 0-20 instead of ~250. To adopt it, check that it still proves OPTIMAL where the default does (small instances, tests, benchmark).
+- L6 T2 adoption check for `num_full_subsolvers: 1` (worker, 2026-12-31): **rejected**, no code change.
+  - With the line in `CpSatSolver.solverFor` plus a test pinning it, `./gradlew check` passed (the untracked harness moved aside: it fails `spotlessJavaCheck`). Both were removed after the decision.
+  - `./gradlew :engine:benchmark`, order without, with, with, without; AC power, lowpowermode 0, 1-min load < 3 at each start. CP-SAT rows `OPTIMAL`: without 18, 18; with 12, 17.
+  - Small seed 1, 10 s: without OPTIMAL 0 (9.94 s), 0 (1.87 s); with FEASIBLE 4, 2. Small seed 3, 10 s: without OPTIMAL 2 (3.77 s), 2 (3.37 s); with FEASIBLE 8, 12. Small seed 2, 10 s: without OPTIMAL 2, 2; with FEASIBLE 8, OPTIMAL 2.
+  - Raw tables: /tmp/xhstt-wave3/bench-{before,before2,after,after2}.md.
+  - Not run: `:engine:xhsttTest` and `:engine:xhsttRun` (engine code identical to d637e2a).
+  - The harness carries `@Tag("xhsttRun")`: a plain `./gradlew :engine:xhsttRun` in this worktree also runs it (T3: move it aside or filter to XhsttRunTest).
