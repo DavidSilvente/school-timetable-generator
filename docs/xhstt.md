@@ -111,8 +111,10 @@ whole limit.
 Costs are infeasibility / objective. Every CP-SAT timetable passed the Verifier
 with no hard violation and a Soft score equal to the solver's objective, and in
 these three runs it also equals the XHSTT objective. CP-SAT no longer proves
-optimality within 60 s; other time limits were not measured. Greedy has no
-backtracking and found no complete timetable.
+optimality within 60 s; other time limits were not measured. In that run greedy
+had no backtracking and found no complete timetable; it has since gained a
+repair phase ([formalization](formalization.md) § 5, Warm start), and the
+table has not been measured again.
 
 | Stage | XHSTT objective | Infeasibility |
 |---|---|---|
