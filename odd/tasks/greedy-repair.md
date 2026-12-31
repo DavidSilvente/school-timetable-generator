@@ -19,6 +19,7 @@ Non-goals: partial timetables when even the repair fails; web, CSV and UI change
   - Done: a639691 (repair), eada75f (25 % share). RED: 5 stuck instances `UNKNOWN` on the base construction; give-up test took 1 min 0 s; budget test gave CP-SAT 0.0 s; equal-limit spread rules `UNKNOWN`. GREEN: `./gradlew check` and `:engine:xhsttTest` pass. SpainSchool greedy: `FEASIBLE`, XHSTT 0 / 6367, 0.76 s (load ~18).
   - Give-up bound: SpainSchool (445 groups) needs 304 moves, longest stall 9; the factor is 100 per group (44 500 moves). Largest ratio seen among the greedy tests' repairs: 83 moves on 64 groups (1.3 per group).
   - `./gradlew check --rerun-tasks`: 178 s on 77205a7, 171 s with the change (load 11–21).
+  - Fix 7989361 (independent verification, advisory F1 elevated by the parent): RED `tiny(new Random(92))` and its `GreedyRepairTest` case `UNKNOWN`. GREEN: both `FEASIBLE`; one uncommitted run of `SpreadBruteForceTest` over 3000 seeds had 0 false `UNKNOWN` (68 s with build); `./gradlew check` (151 s) and `:engine:xhsttTest` pass, SpainSchool greedy 0 / 6367 in 0.71 s.
 - T2 timed `xhsttRun` with greedy (parent, no other build alongside, CPU sampled), `docs/xhstt.md` greedy figures. Route: parent.
 
 ## Log
@@ -74,3 +75,4 @@ Pendientes conocidos, fuera de esta ola:
 - L3 Parent decision (2026-12-31): option A, stall give-up, within the L2 upper bound. S3 amended with the third stop condition.
 - L4 (2026-12-31) `GreedySolverTest#isUnknownWhenItMissesAHardSpreadMinimum` asserted `UNKNOWN` on an instance S3 requires to repair; it is now `repairsAMissedHardSpreadMinimum`. The other existing tests are unchanged.
 - L5 (2026-12-31) Repair is an iterative forward search over the groups of Sessions that share a start, with conflict-based statistics and fixed-seed tie-breaks (`Repair`). The warm-start share is floored at 1 ns, since `SolveOptions` rejects zero.
+- L6 (2026-12-31) `Repair.bestMove` priced removals and the hard shortfall alike, so a tie let the soft cost keep a start that missed a minimum, and the search cycled until the stall. The shortfall now outweighs any removals (7989361).
