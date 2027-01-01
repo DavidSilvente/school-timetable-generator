@@ -12,14 +12,18 @@ import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TeacherLimit;
 import com.schooltimetable.engine.model.TimeGrid;
 import com.schooltimetable.engine.model.Timetable;
+import com.schooltimetable.engine.solver.Cancellation;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -225,6 +229,89 @@ class GreedyRepairTest {
       assertThat(result.objective()).isEmpty();
       assertThat(result.elapsed()).isLessThan(Duration.ofSeconds(10));
     }
+  }
+
+  // A problem whose construction gets stuck, and whose repair has many ties to break.
+
+  private static final Problem STUCK = RandomProblems.problem(149, 6, 4, 32);
+
+  /** The times the repair has asked to stop, and what happens on the given one. */
+  private static final class RepairPolls implements UnaryOperator<BooleanSupplier> {
+
+    private final int at;
+    private final Runnable then;
+    private int count;
+
+    RepairPolls() {
+      this(0, () -> {});
+    }
+
+    RepairPolls(int at, Runnable then) {
+      this.at = at;
+      this.then = then;
+    }
+
+    @Override
+    public BooleanSupplier apply(BooleanSupplier stopped) {
+      return () -> {
+        if (++count == at) {
+          then.run();
+        }
+        return stopped.getAsBoolean();
+      };
+    }
+  }
+
+  @Test
+  void repairsTheSameTimetableEveryTime() {
+    Set<Timetable> timetables = new HashSet<>();
+    for (int run = 0; run < 5; run++) {
+      RepairPolls polls = new RepairPolls();
+      SolveResult result =
+          new GreedySolver(System::nanoTime, polls)
+              .solve(STUCK, new SolveOptions(Duration.ofSeconds(10)));
+
+      assertThat(polls.count).isPositive();
+      assertThat(result.status()).isEqualTo(SolveStatus.FEASIBLE);
+      timetables.add(result.timetable().orElseThrow());
+    }
+    assertThat(timetables).hasSize(1);
+  }
+
+  /** The poll of the stop tests: a few moves into a repair that needs many more. */
+  private static final int STOP_AT = 20;
+
+  /** The stop is seen at that poll, or at the one that follows it. */
+  private static void assertStoppedInTheRepair(SolveResult result, RepairPolls polls) {
+    assertThat(polls.count).isBetween(STOP_AT, STOP_AT + 1);
+    assertThat(result.status()).isEqualTo(SolveStatus.UNKNOWN);
+    assertThat(result.timetable()).isEmpty();
+    assertThat(result.objective()).isEmpty();
+  }
+
+  @Test
+  void isUnknownWhenTheTimeLimitEndsDuringTheRepair() {
+    long[] now = {0};
+    Duration limit = Duration.ofSeconds(1);
+    RepairPolls polls = new RepairPolls(STOP_AT, () -> now[0] = limit.toNanos() + 1);
+
+    SolveResult result =
+        new GreedySolver(() -> now[0], polls).solve(STUCK, new SolveOptions(limit));
+
+    assertStoppedInTheRepair(result, polls);
+    assertThat(result.elapsed()).isGreaterThan(limit);
+  }
+
+  @Test
+  void isUnknownWhenCancelledDuringTheRepair() {
+    Cancellation cancellation = new Cancellation();
+    RepairPolls polls = new RepairPolls(STOP_AT, cancellation::cancel);
+
+    SolveResult result =
+        new GreedySolver(System::nanoTime, polls)
+            .solve(STUCK, new SolveOptions(Duration.ofSeconds(10)), progress -> {}, cancellation);
+
+    assertStoppedInTheRepair(result, polls);
   }
 
   /** The fingerprints were taken before the repair phase existed. */
