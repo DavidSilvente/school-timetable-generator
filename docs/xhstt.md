@@ -35,6 +35,13 @@ Class groups, only close a court.
 
 - **Room roles.** Each role to assign is a required Room type named after it:
   17 events need a gym (GIM) and a court (PISTA) at once.
+- **Soft AssignResource.** The model cannot leave a role empty at a cost, so a
+  soft AssignResource is dropped and listed. A role that only a soft one asks to
+  assign is not required: our solutions leave it unassigned, and the evaluator
+  charges it. A hard one on the same role still requires it, and a role without
+  any AssignResource is required as well. A soft PreferResources is dropped
+  too: only a hard one narrows the Rooms a role may take. SpainSchool has only
+  hard ones.
 - **Preassigned Rooms** (`Event360`, `Event725`) add one role of their type each,
   so the solver cannot give them away. A role takes any Room of the type, which
   is exact here because both events preassign every Room of the types they use;

@@ -411,20 +411,37 @@ public final class Problem {
     }
   }
 
-  /** Only engine callers build these, so there is no user-facing Code for them yet. */
   private void checkSpreadRule(SpreadRule rule) {
     String prefix = "Spread rule " + rule.id() + ": ";
     Set<String> seen = new HashSet<>();
     for (String lessonId : rule.lessonIds()) {
-      if (!lessonsById.containsKey(lessonId) || !seen.add(lessonId)) {
-        throw new IllegalArgumentException(prefix + "unknown or repeated lesson " + lessonId);
-      }
+      require(
+          lessonsById.containsKey(lessonId),
+          Code.SPREAD_RULE_UNKNOWN_LESSON,
+          prefix + "unknown lesson " + lessonId,
+          "id",
+          rule.id(),
+          "lessonId",
+          lessonId);
+      require(
+          seen.add(lessonId),
+          Code.SPREAD_RULE_REPEATED_LESSON,
+          prefix + "repeated lesson " + lessonId,
+          "id",
+          rule.id(),
+          "lessonId",
+          lessonId);
     }
     for (SpreadRule.Limit limit : rule.limits()) {
       for (int day : limit.days()) {
-        if (day < 0 || day >= timeGrid.dayCount()) {
-          throw new IllegalArgumentException(prefix + "day " + day + " is outside the grid");
-        }
+        require(
+            day >= 0 && day < timeGrid.dayCount(),
+            Code.SPREAD_RULE_DAY_OUTSIDE_GRID,
+            prefix + "day " + day + " is outside the grid",
+            "id",
+            rule.id(),
+            "day",
+            day);
       }
     }
   }

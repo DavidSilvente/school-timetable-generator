@@ -65,6 +65,13 @@ final class InvalidProblemText {
           pin(p)
               + "se fija el aula «%s», pero la carga no requiere tipo de aula."
                   .formatted(p.get("roomId"));
+      case SPREAD_RULE_UNKNOWN_LESSON ->
+          "Regla de reparto %s: la carga «%s» no existe.".formatted(id, p.get("lessonId"));
+      case SPREAD_RULE_REPEATED_LESSON ->
+          "Regla de reparto %s: la carga «%s» está repetida.".formatted(id, p.get("lessonId"));
+      case SPREAD_RULE_DAY_OUTSIDE_GRID ->
+          "Regla de reparto %s: el día %d está fuera de la rejilla horaria."
+              .formatted(id, (int) p.get("day") + 1);
       case UNKNOWN_STUDENT_SET -> "El grupo «%s» no existe.".formatted(p.get("studentSetId"));
       case SOFT_WEIGHTS_NEGATIVE -> "Los pesos no pueden ser negativos.";
     };
@@ -78,6 +85,7 @@ final class InvalidProblemText {
       case "Subject" -> "Materia";
       case "Lesson" -> "Carga";
       case "Block" -> "Bloque";
+      case "Spread rule" -> "Regla de reparto";
       default -> throw new IllegalStateException("Unknown entity kind " + kind);
     };
   }

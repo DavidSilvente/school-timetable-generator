@@ -1,5 +1,6 @@
 package com.schooltimetable.engine.model;
 
+import static com.schooltimetable.engine.ProblemBuilder.limit;
 import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -217,6 +218,21 @@ class InvalidProblemExceptionTest {
             pinnable().pin("L1", 0, 0, 0, "R1"),
             pin("L1", 0, "roomId", "R1"),
             "Pin of session L1#0: room R1 on a lesson without Room type"),
+        rejects(
+            Code.SPREAD_RULE_UNKNOWN_LESSON,
+            twoLessons().hardSpread("r", List.of("L9"), limit(0, 1, 0)),
+            entity("Spread rule", "r", "lessonId", "L9"),
+            "Spread rule r: unknown lesson L9"),
+        rejects(
+            Code.SPREAD_RULE_REPEATED_LESSON,
+            twoLessons().hardSpread("r", List.of("L1", "L1"), limit(0, 1, 0)),
+            entity("Spread rule", "r", "lessonId", "L1"),
+            "Spread rule r: repeated lesson L1"),
+        rejects(
+            Code.SPREAD_RULE_DAY_OUTSIDE_GRID,
+            twoLessons().hardSpread("r", List.of("L1"), limit(0, 1, 5)),
+            Map.of("kind", "Spread rule", "id", "r", "day", 5),
+            "Spread rule r: day 5 is outside the grid"),
         new Case(
             Code.UNKNOWN_STUDENT_SET,
             () -> base().build().overlaps("G1", "G9"),
