@@ -36,6 +36,12 @@ with model variants, interleaved and with the order rotated between rounds:
 parameters to every run. Each run prints one line and saves its CP-SAT log under
 `engine/build/xhsttExperiment/`. It is not part of `check` or `xhsttRun`.
 
+The variant `greedy-improve` changes the warm start instead of the model: after
+greedy has a feasible timetable, a pass moves Sessions, swapping or ejecting the
+ones in the way, to lower the soft score within greedy's share of the time limit.
+Only tests and this task can turn it on. Each line also gives the warm start's
+own status, score and time.
+
 ## Mapping
 
 One event is one Lesson with as many Sessions of length 1 as its duration.

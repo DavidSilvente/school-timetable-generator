@@ -7,6 +7,9 @@ import com.google.protobuf.TextFormat;
 import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveResult;
+import com.schooltimetable.engine.solver.Solver;
+import com.schooltimetable.engine.solver.greedy.GreedyImprove;
+import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import com.schooltimetable.engine.xhstt.XhsttCost;
@@ -37,14 +40,19 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Solves SpainSchool with {@link ModelVariant}s, alternating them run by run; {@code ./gradlew
- * :engine:xhsttExperiment -Pvariant=base,<name> -Prounds=3}. It measures: only a timetable that the
- * Verifier rejects, or scores differently, fails it.
+ * Solves SpainSchool with {@link ModelVariant}s and {@code greedy-improve}, alternating them run by
+ * run; {@code ./gradlew :engine:xhsttExperiment -Pvariant=base,<name> -Prounds=3}. It measures:
+ * only a timetable that the Verifier rejects, or scores differently, fails it.
  */
 @Tag("xhsttExperiment")
 class XhsttExperimentTest {
 
   private static final String BASE = "base";
+
+  /** The warm start improved by the greedy pass, which is no {@link ModelVariant}. */
+  private static final String GREEDY_IMPROVE = "greedy-improve";
+
+  private record Variant(Set<ModelVariant> model, boolean improve) {}
 
   static {
     Loader.loadNativeLibraries();
@@ -54,7 +62,7 @@ class XhsttExperimentTest {
   void measuresTheVariants() throws IOException {
     // Comma-separated variants; one may combine several with "+".
     List<String> names = Arrays.asList(System.getProperty("xhstt.variant", BASE).split(","));
-    List<Set<ModelVariant>> variants = names.stream().map(XhsttExperimentTest::parse).toList();
+    List<Variant> variants = names.stream().map(XhsttExperimentTest::parse).toList();
     SatParameters params = parameters(System.getProperty("xhstt.cpSatParams", "").strip()).build();
     int rounds = Integer.getInteger("xhstt.rounds", 1);
     SolveOptions limit =
@@ -82,6 +90,9 @@ class XhsttExperimentTest {
       for (int i : order) {
         String run = names.get(i) + " round " + round;
         List<CpSolver> made = new ArrayList<>();
+        Variant variant = variants.get(i);
+        Solver greedy = variant.improve() ? GreedyImprove.solver() : new GreedySolver();
+        SolveResult[] warmStart = {null};
         CpSatSolver solver =
             new CpSatSolver(
                 () -> {
@@ -90,7 +101,9 @@ class XhsttExperimentTest {
                   made.add(cp);
                   return cp;
                 },
-                variants.get(i));
+                (problem, options, listener, cancellation) ->
+                    warmStart[0] = greedy.solve(problem, options, listener, cancellation),
+                variant.model());
         double load = load();
         SolveResult result = solver.solve(imported.problem(), limit);
         String line =
@@ -102,6 +115,13 @@ class XhsttExperimentTest {
                 result.elapsed().toMillis() / 1000.0,
                 load,
                 load());
+        line +=
+            String.format(
+                Locale.ROOT,
+                " | greedy %s %s in %.2f s",
+                warmStart[0].status(),
+                warmStart[0].objective().isPresent() ? warmStart[0].objective().getAsLong() : "-",
+                warmStart[0].elapsed().toMillis() / 1000.0);
         CpSolver last = made.getLast();
         Files.writeString(
             logs.resolve(names.get(i) + "-round" + round + ".log"), last.response().getSolveLog());
@@ -141,13 +161,18 @@ class XhsttExperimentTest {
   }
 
   /** {@code base}, or the names of one or more variants joined with "+". */
-  private static Set<ModelVariant> parse(String name) {
-    Set<ModelVariant> variants = EnumSet.noneOf(ModelVariant.class);
+  private static Variant parse(String name) {
+    Set<ModelVariant> model = EnumSet.noneOf(ModelVariant.class);
+    boolean improve = false;
     if (name.equals(BASE)) {
-      return variants;
+      return new Variant(model, improve);
     }
     for (String part : name.split("\\+", -1)) {
-      variants.add(
+      if (part.equals(GREEDY_IMPROVE)) {
+        improve = true;
+        continue;
+      }
+      model.add(
           Arrays.stream(ModelVariant.values())
               .filter(v -> name(v).equals(part))
               .findFirst()
@@ -155,7 +180,7 @@ class XhsttExperimentTest {
                   new IllegalArgumentException(
                       "Unknown variant \"" + part + "\"; valid names: " + validNames())));
     }
-    return variants;
+    return new Variant(model, improve);
   }
 
   private static String name(ModelVariant variant) {
@@ -164,7 +189,8 @@ class XhsttExperimentTest {
 
   private static String validNames() {
     return Stream.concat(
-            Stream.of(BASE), Arrays.stream(ModelVariant.values()).map(XhsttExperimentTest::name))
+            Stream.of(BASE, GREEDY_IMPROVE),
+            Arrays.stream(ModelVariant.values()).map(XhsttExperimentTest::name))
         .collect(Collectors.joining(", "));
   }
 
