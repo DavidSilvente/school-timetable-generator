@@ -38,7 +38,8 @@ import java.util.stream.IntStream;
  * docs/xhstt.md for the mapping.
  *
  * <p>Every event becomes a Lesson of one-period Sessions with one Room type per role to assign,
- * named after the role. A preassigned resource that is never assigned is a Teacher; one that may
+ * named after the role; a role that only a soft AssignResource asks to assign is left out, so that
+ * the constraint never hardens the model. A preassigned resource that is never assigned is a Teacher; one that may
  * also be assigned adds a Room type to the Lesson. That role takes any Room of the type, so unless
  * the event preassigns them all, the Room is reported as dropped from AvoidClashes. A time at which
  * a Room is unavailable is a Lesson pinned there that holds it.
@@ -161,7 +162,7 @@ public final class XhsttImport {
     Map<String, Set<String>> byRole = new HashMap<>();
     for (XhsttInstance.Event event : instance.events().values()) {
       for (XhsttInstance.EventResource slot : event.resources()) {
-        if (slot.resource() != null) {
+        if (slot.resource() != null || optional(event.id(), slot.role())) {
           continue;
         }
         String role = slot.role();
@@ -179,6 +180,22 @@ public final class XhsttImport {
         }
       }
     }
+  }
+
+  /** Whether the role of the event may stay unassigned at a cost: soft AssignResource only. */
+  private boolean optional(String event, String role) {
+    boolean soft = false;
+    for (XhsttConstraint constraint : instance.constraints()) {
+      if (constraint instanceof XhsttConstraint.AssignResource c
+          && c.role().equals(role)
+          && c.events().contains(event)) {
+        if (c.header().required()) {
+          return false;
+        }
+        soft = true;
+      }
+    }
+    return soft;
   }
 
   /** H1–H3 always hold, so a resource allowed to clash cannot be expressed. */
@@ -414,7 +431,10 @@ public final class XhsttImport {
           case XhsttConstraint.AssignTime c -> 0;
           case XhsttConstraint.AvoidClashes c ->
               c.resources().stream().filter(this::heldByTypeOnly).count();
-          case XhsttConstraint.AssignResource c -> 0;
+          case XhsttConstraint.AssignResource c ->
+              c.header().required()
+                  ? 0
+                  : c.events().stream().filter(e -> open(e, c.role())).count();
           case XhsttConstraint.PreferResources c ->
               c.header().required()
                   ? 0
