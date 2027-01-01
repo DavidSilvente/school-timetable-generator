@@ -99,7 +99,7 @@ class TeacherLimitsAgreementTest {
     assertThat(greedyUnderHardLimits).isPositive();
   }
 
-  private static Problem randomProblem(Random random) {
+  static Problem randomProblem(Random random) {
     ProblemBuilder builder =
         problem()
             .grid(

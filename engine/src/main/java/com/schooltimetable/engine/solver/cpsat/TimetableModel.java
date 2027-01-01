@@ -127,9 +127,39 @@ final class TimetableModel {
    */
   void minimizeObjectiveWithin(long changes, Timetable found) {
     model.addLessOrEqual(changedCount, changes);
-    model.clearHints();
-    addHints(found);
+    hint(found);
     model.minimize(objective);
+  }
+
+  /**
+   * Keeps every Session but the {@code free} ones at its start in {@code current}, until the next
+   * call. Rooms stay free. Only the domains of x change, so a step of the neighbourhood search
+   * needs no model of its own.
+   */
+  void fixStarts(Timetable current, Set<SessionId> free) {
+    firstAssignments(Optional.of(current))
+        .forEach((id, now) ->
+            vars.get(id)
+                .starts()
+                .forEach((slot, x) -> {
+                  boolean kept = !free.contains(id) && slot.equals(now.start());
+                  model.getBuilder().getVariablesBuilder(x.getIndex()).setDomain(0, kept ? 1 : 0);
+                }));
+  }
+
+  /** Replaces the hint with {@code timetable}. */
+  void hint(Timetable timetable) {
+    model.clearHints();
+    addHints(timetable);
+  }
+
+  /** Replaces the hint with every variable of the solution that {@code solver} found. */
+  void hint(CpSolver solver) {
+    model.clearHints();
+    var hint = model.getBuilder().getSolutionHintBuilder();
+    for (int i = 0; i < solver.response().getSolutionCount(); i++) {
+      hint.addVars(i).addValues(solver.response().getSolution(i));
+    }
   }
 
   Timetable timetable(CpSolver solver) {
@@ -601,13 +631,8 @@ final class TimetableModel {
         .setNumWorkers(1)
         .setMaxTimeInSeconds(5);
     CpSolverStatus status = solver.solve(model);
-    if (status != CpSolverStatus.OPTIMAL && status != CpSolverStatus.FEASIBLE) {
-      return;
-    }
-    model.clearHints();
-    var hint = model.getBuilder().getSolutionHintBuilder();
-    for (int i = 0; i < solver.response().getSolutionCount(); i++) {
-      hint.addVars(i).addValues(solver.response().getSolution(i));
+    if (status == CpSolverStatus.OPTIMAL || status == CpSolverStatus.FEASIBLE) {
+      hint(solver);
     }
   }
 

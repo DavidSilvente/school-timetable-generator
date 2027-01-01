@@ -103,7 +103,7 @@ class ModelVariantsTest {
    * 3 Days of 3 periods with Lessons of several equal Sessions, two of them in a Simultaneous
    * block, spread rules, and at times a Pin or a Reference on some of those Sessions.
    */
-  private static Problem repeatedSessions(Random random) {
+  static Problem repeatedSessions(Random random) {
     ProblemBuilder builder =
         problem()
             .grid(
