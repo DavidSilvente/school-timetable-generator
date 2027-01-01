@@ -95,7 +95,7 @@ class CpSatSolverPropertyTest {
   }
 
   /** The same Problem with random hard and soft rules over groups of Lessons and Day sets. */
-  private static Problem withSpreadRules(Problem problem, Random random) {
+  static Problem withSpreadRules(Problem problem, Random random) {
     List<SpreadRule> rules = new ArrayList<>();
     for (int i = 0; i < 8; i++) {
       List<String> lessons =
@@ -165,7 +165,7 @@ class CpSatSolverPropertyTest {
   }
 
   /** Lessons of 0 to 3 roles, with Pins and a Reference that name Rooms by role. */
-  private static Problem randomMultiRoleProblem(Random random) {
+  static Problem randomMultiRoleProblem(Random random) {
     ProblemBuilder builder =
         problem()
             .room("G1", 30, "gym")
@@ -223,7 +223,7 @@ class CpSatSolverPropertyTest {
         .build();
   }
 
-  private static Problem randomProblem(Random random) {
+  static Problem randomProblem(Random random) {
     ProblemBuilder builder =
         problem()
             .studentSet(classGroup(random, "A", 20))

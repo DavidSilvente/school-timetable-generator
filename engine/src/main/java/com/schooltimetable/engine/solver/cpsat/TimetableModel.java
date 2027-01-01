@@ -24,14 +24,18 @@ import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /** The CP-SAT model of one Problem, with variables only on pruned domains (H5–H8, H10). */
 final class TimetableModel {
@@ -46,8 +50,10 @@ final class TimetableModel {
   private final boolean countChanges;
   private final LinearExprBuilder changedCount = LinearExpr.newBuilder();
 
-  @SuppressWarnings("UnusedVariable") // No variant yet.
   private final Set<ModelVariant> variants;
+
+  /** The groups of interchangeable Sessions, each by index; only with a symmetry variant. */
+  private final List<List<Vars>> interchangeable = new ArrayList<>();
 
   /**
    * @param warmStart the solution hint when the Problem has no Reference timetable (the Reference
@@ -83,6 +89,7 @@ final class TimetableModel {
     addUndesiredSlots();
     problem.teachers().forEach(this::addLimits);
     addReference();
+    addSymmetryBreaking();
     problem.reference().or(() -> warmStart).ifPresent(this::addHints);
     model.minimize(objective);
   }
@@ -428,9 +435,117 @@ final class TimetableModel {
         });
   }
 
+  // Symmetry breaking (variants)
+
+  private void addSymmetryBreaking() {
+    boolean bySlot = variants.contains(ModelVariant.SYMMETRY_SLOTS);
+    if (!bySlot && !variants.contains(ModelVariant.SYMMETRY_DAYS)) {
+      return;
+    }
+    interchangeable.addAll(interchangeableSessions());
+    for (List<Vars> group : interchangeable) {
+      if (bySlot) {
+        // Strictly: they share the Lesson's Teachers, so H1 keeps their starts apart.
+        order(
+            group,
+            slot -> slot.day() * grid.periodCount() + slot.period(),
+            grid.dayCount() * grid.periodCount(),
+            1);
+      } else {
+        order(group, Slot::day, grid.dayCount(), 0);
+      }
+    }
+  }
+
+  /**
+   * Sessions of one Lesson and length that can trade their whole Assignments without changing
+   * feasibility or the objective: they have the same domains, and every constraint and term reads
+   * them together, except those that name one Session. So a Session with a Pin (H8) is left out,
+   * and one with a Reference Assignment too when the changes (S4) are counted.
+   */
+  private List<List<Vars>> interchangeableSessions() {
+    Set<SessionId> compared =
+        problem.weights().changes() != 0 || countChanges
+            ? firstAssignments(problem.reference()).keySet()
+            : Set.of();
+    List<List<Vars>> groups = new ArrayList<>();
+    for (Lesson lesson : problem.lessons()) {
+      Map<Integer, List<Vars>> byLength = new TreeMap<>();
+      for (Session session : lesson.sessions()) {
+        if (problem.pinOf(session.id()).isEmpty() && !compared.contains(session.id())) {
+          byLength
+              .computeIfAbsent(session.length(), length -> new ArrayList<>())
+              .add(vars.get(session.id()));
+        }
+      }
+      byLength.values().stream().filter(group -> group.size() > 1).forEach(groups::add);
+    }
+    return groups;
+  }
+
+  /**
+   * Each Session of {@code group} is at a position at least {@code gap} after the one before it.
+   * With a ladder of "starts at this position or earlier" literals per Session, every step is a
+   * clause, later[t] =&gt; earlier[t - gap], which propagates both bounds at once; one comparison
+   * of the two start positions as linear sums would propagate much less.
+   */
+  private void order(List<Vars> group, ToIntFunction<Slot> position, int positions, int gap) {
+    BoolVar[] earlier = startedBy(group.get(0), position, positions);
+    for (Vars next : group.subList(1, group.size())) {
+      BoolVar[] later = startedBy(next, position, positions);
+      for (int t = 0; t < positions; t++) {
+        if (later[t] != never) {
+          model.addImplication(later[t], t < gap ? never : earlier[t - gap]);
+        }
+      }
+      earlier = later;
+    }
+  }
+
+  /** Per position, whether the Session starts at it or earlier. */
+  private BoolVar[] startedBy(Vars v, ToIntFunction<Slot> position, int positions) {
+    List<List<BoolVar>> starts = new ArrayList<>();
+    for (int t = 0; t < positions; t++) {
+      starts.add(new ArrayList<>());
+    }
+    v.starts().forEach((slot, x) -> starts.get(position.applyAsInt(slot)).add(x));
+    BoolVar[] started = new BoolVar[positions];
+    BoolVar before = never;
+    for (int t = 0; t < positions; t++) {
+      if (!starts.get(t).isEmpty()) {
+        BoolVar now = model.newBoolVar("started " + v.session().id() + " " + t);
+        model.addEquality(
+            LinearExpr.newBuilder().add(before).add(SessionVariables.sum(starts.get(t))), now);
+        before = now;
+      }
+      started[t] = before;
+    }
+    return started;
+  }
+
+  /**
+   * The hinted Assignments of each group of interchangeable Sessions, handed out again in the order
+   * of their starts, so that the hint satisfies the symmetry breaking.
+   */
+  private Map<SessionId, Assignment> inSymmetryOrder(Map<SessionId, Assignment> hinted) {
+    for (List<Vars> group : interchangeable) {
+      List<Assignment> found =
+          group.stream()
+              .map(v -> hinted.remove(v.session().id()))
+              .filter(Objects::nonNull)
+              .sorted(Comparator.comparing(Assignment::start))
+              .toList();
+      for (int i = 0; i < found.size(); i++) {
+        SessionId id = group.get(i).session().id();
+        hinted.put(id, new Assignment(id, found.get(i).start(), found.get(i).roomIds()));
+      }
+    }
+    return hinted;
+  }
+
   /** Seeds the search with {@code timetable} (formalization §5, warm start). */
   private void addHints(Timetable timetable) {
-    firstAssignments(Optional.of(timetable))
+    inSymmetryOrder(firstAssignments(Optional.of(timetable)))
         .forEach((id, before) -> {
           Vars v = vars.get(id);
           if (v == null) {

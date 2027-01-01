@@ -89,7 +89,7 @@ class SpreadBruteForceTest {
   }
 
   /** 3 Days of 2 periods, 2 or 3 Lessons of up to 2 Sessions, 1 to 3 rules of 1 to 3 Day sets. */
-  private static Problem tiny(Random random) {
+  static Problem tiny(Random random) {
     ProblemBuilder builder =
         problem()
             .grid(
