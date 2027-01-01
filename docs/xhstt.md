@@ -24,6 +24,18 @@ The instance's licence does not allow redistribution, so it is not committed:
 its SHA-256, solves it and prints the figures below. `./gradlew check` does not
 need it.
 
+To compare formulations, `./gradlew :engine:xhsttExperiment` solves the instance
+with model variants, interleaved and with the order rotated between rounds:
+
+```
+./gradlew :engine:xhsttExperiment -Pvariant=base,<name> -Prounds=3 -PxhsttLimitSeconds=60
+```
+
+`base` is the production model; an unknown name lists the valid ones, and
+`a+b` combines two. `-PcpSatParams='linearization_level: 2'` adds CP-SAT
+parameters to every run. Each run prints one line and saves its CP-SAT log under
+`engine/build/xhsttExperiment/`. It is not part of `check` or `xhsttRun`.
+
 ## Mapping
 
 One event is one Lesson with as many Sessions of length 1 as its duration.

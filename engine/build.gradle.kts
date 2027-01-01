@@ -21,7 +21,7 @@ val nativeAccess = "--enable-native-access=ALL-UNNAMED"
 
 tasks.test {
   jvmArgs(nativeAccess)
-  useJUnitPlatform { excludeTags("benchmark", "xhstt", "xhsttRun") }
+  useJUnitPlatform { excludeTags("benchmark", "xhstt", "xhsttRun", "xhsttExperiment") }
 }
 
 // Third-party data whose site does not allow redistribution: downloaded and pinned, never committed.
@@ -95,6 +95,32 @@ tasks.register<Test>("xhsttRun") {
   jvmArgs(nativeAccess)
   useJUnitPlatform { includeTags("xhsttRun") }
   testLogging.showStandardStreams = true
+  outputs.upToDateWhen { false }
+}
+
+tasks.register<Test>("xhsttExperiment") {
+  group = "verification"
+  description =
+      "Solves XHSTT SpainSchool with model variants, interleaved: -Pvariant=base,<name> -Prounds=3 " +
+          "-PxhsttLimitSeconds=60 -PcpSatParams='<SatParameters text>'."
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  inputs.files(downloadXhstt)
+  systemProperty(
+      "xhstt.spainSchool",
+      layout.buildDirectory.file("xhstt/SpainSchool.xml").get().asFile.absolutePath)
+  systemProperty(
+      "xhstt.limitSeconds", providers.gradleProperty("xhsttLimitSeconds").getOrElse("60"))
+  systemProperty("xhstt.variant", providers.gradleProperty("variant").getOrElse("base"))
+  systemProperty("xhstt.rounds", providers.gradleProperty("rounds").getOrElse("1"))
+  systemProperty("xhstt.cpSatParams", providers.gradleProperty("cpSatParams").getOrElse(""))
+  systemProperty(
+      "xhstt.logs", layout.buildDirectory.dir("xhsttExperiment").get().asFile.absolutePath)
+  jvmArgs(nativeAccess)
+  useJUnitPlatform { includeTags("xhsttExperiment") }
+  testLogging.showStandardStreams = true
+  // A failed check shows which run and what differed.
+  testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
   outputs.upToDateWhen { false }
 }
 

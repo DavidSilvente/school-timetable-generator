@@ -17,6 +17,7 @@ import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -28,6 +29,7 @@ public final class CpSatSolver implements Solver {
   }
 
   private final Supplier<CpSolver> solvers;
+  private final Set<ModelVariant> variants;
 
   public CpSatSolver() {
     this(CpSolver::new);
@@ -35,7 +37,13 @@ public final class CpSatSolver implements Solver {
 
   /** For tests, which count the CP-SAT runs. */
   CpSatSolver(Supplier<CpSolver> solvers) {
+    this(solvers, Set.of());
+  }
+
+  /** For tests, which measure and check the {@link ModelVariant}s. */
+  CpSatSolver(Supplier<CpSolver> solvers, Set<ModelVariant> variants) {
     this.solvers = solvers;
+    this.variants = Set.copyOf(variants);
   }
 
   @Override
@@ -54,7 +62,7 @@ public final class CpSatSolver implements Solver {
       return best.result(SolveResult.without(SolveStatus.UNKNOWN, best.elapsed()));
     }
     boolean changesFirst = options.minimizeChangesFirst() && problem.reference().isPresent();
-    TimetableModel model = new TimetableModel(problem, greedy, changesFirst);
+    TimetableModel model = new TimetableModel(problem, greedy, changesFirst, variants);
     Search search = new Search(solvers, model, options, cancellation, best);
     return best.result(changesFirst ? search.changesFirst() : search.once());
   }

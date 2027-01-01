@@ -46,6 +46,9 @@ final class TimetableModel {
   private final boolean countChanges;
   private final LinearExprBuilder changedCount = LinearExpr.newBuilder();
 
+  @SuppressWarnings("UnusedVariable") // No variant yet.
+  private final Set<ModelVariant> variants;
+
   /**
    * @param warmStart the solution hint when the Problem has no Reference timetable (the Reference
    *     is always the hint when present)
@@ -53,6 +56,16 @@ final class TimetableModel {
    *     {@link #minimizeChangesFirst()} needs
    */
   TimetableModel(Problem problem, Optional<Timetable> warmStart, boolean countChanges) {
+    this(problem, warmStart, countChanges, Set.of());
+  }
+
+  /** As above, with the formulations of {@code variants}; none in production. */
+  TimetableModel(
+      Problem problem,
+      Optional<Timetable> warmStart,
+      boolean countChanges,
+      Set<ModelVariant> variants) {
+    this.variants = variants;
     this.problem = problem;
     this.countChanges = countChanges;
     this.grid = problem.timeGrid();
