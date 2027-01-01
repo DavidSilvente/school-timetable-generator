@@ -370,9 +370,8 @@ any round:
 | `lns` | 491, 418, 547, 462, 527 | 489 | 418 | 367, 392, 369 | 376 | 367 |
 | `greedy-improve+lns` | 517, 482, 546, 537, 497 | 516 | 482 | 392, 422, 415 | 410 | 392 |
 
-`lns` wins on mean and best at both limits, alone and against it with
-`greedy-improve`, and is adopted. A variant had to beat the base on mean and best
-at 60 s and again at 300 s. Rejected:
+A variant had to beat the base on mean and best at 60 s and again at 300 s.
+`lns` is adopted: it does, and it also beats `greedy-improve+lns`. Rejected:
 
 - `symmetry-slots` and `symmetry-days` (interchangeable Sessions of a Lesson in
   the order of their start Slots or Days): no gain at 60 s (means 839 and 826
