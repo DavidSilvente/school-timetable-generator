@@ -122,9 +122,10 @@ class XhsttExperimentTest {
                 warmStart[0].status(),
                 warmStart[0].objective().isPresent() ? warmStart[0].objective().getAsLong() : "-",
                 warmStart[0].elapsed().toMillis() / 1000.0);
-        CpSolver last = made.getLast();
+        // The whole Problem; with the neighbourhood search, the later ones are its steps.
+        CpSolver first = made.getFirst();
         Files.writeString(
-            logs.resolve(names.get(i) + "-round" + round + ".log"), last.response().getSolveLog());
+            logs.resolve(names.get(i) + "-round" + round + ".log"), first.response().getSolveLog());
         if (result.timetable().isEmpty()) {
           System.out.println(line);
           softly.fail(run + ": no timetable");
@@ -138,7 +139,7 @@ class XhsttExperimentTest {
             "%s | objective %d bound %.0f | violations %d | xhstt %d/%d | %s%n",
             line,
             result.objective().getAsLong(),
-            last.bestObjectiveBound(),
+            first.bestObjectiveBound(),
             report.violations().size(),
             cost.infeasibility(),
             cost.objective(),
