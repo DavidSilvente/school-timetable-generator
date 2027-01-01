@@ -29,6 +29,7 @@ public final class CpSatSolver implements Solver {
   }
 
   private final Supplier<CpSolver> solvers;
+  private final Solver warmStarter;
   private final Set<ModelVariant> variants;
 
   public CpSatSolver() {
@@ -37,12 +38,22 @@ public final class CpSatSolver implements Solver {
 
   /** For tests, which count the CP-SAT runs. */
   CpSatSolver(Supplier<CpSolver> solvers) {
-    this(solvers, Set.of());
+    this(solvers, new GreedySolver(), Set.of());
+  }
+
+  /** For tests, which also watch the warm start. */
+  CpSatSolver(Supplier<CpSolver> solvers, Solver warmStarter) {
+    this(solvers, warmStarter, Set.of());
   }
 
   /** For tests, which measure and check the {@link ModelVariant}s. */
   CpSatSolver(Supplier<CpSolver> solvers, Set<ModelVariant> variants) {
+    this(solvers, new GreedySolver(), variants);
+  }
+
+  CpSatSolver(Supplier<CpSolver> solvers, Solver warmStarter, Set<ModelVariant> variants) {
     this.solvers = solvers;
+    this.warmStarter = warmStarter;
     this.variants = Set.copyOf(variants);
   }
 
@@ -56,7 +67,7 @@ public final class CpSatSolver implements Solver {
     if (cancellation.isCancelled()) {
       return SolveResult.without(SolveStatus.UNKNOWN, best.elapsed());
     }
-    warmStart(problem, options, cancellation, best);
+    warmStart(warmStarter, problem, options, cancellation, best);
     Optional<Timetable> greedy = best.timetable();
     if (cancellation.isCancelled()) {
       return best.result(SolveResult.without(SolveStatus.UNKNOWN, best.elapsed()));
@@ -166,18 +177,21 @@ public final class CpSatSolver implements Solver {
    * it is improved.
    */
   private static void warmStart(
-      Problem problem, SolveOptions options, Cancellation cancellation, BestSoFar best) {
+      Solver warmStarter,
+      Problem problem,
+      SolveOptions options,
+      Cancellation cancellation,
+      BestSoFar best) {
     if (problem.reference().isPresent()) {
       return;
     }
     Duration share = options.timeLimit().dividedBy(4);
     SolveResult greedy =
-        new GreedySolver()
-            .solve(
-                problem,
-                new SolveOptions(share.isZero() ? Duration.ofNanos(1) : share),
-                progress -> {},
-                cancellation);
+        warmStarter.solve(
+            problem,
+            new SolveOptions(share.isZero() ? Duration.ofNanos(1) : share),
+            progress -> {},
+            cancellation);
     greedy.timetable().ifPresent(t -> best.offer(0, greedy.objective().getAsLong(), () -> t));
   }
 }

@@ -24,6 +24,7 @@ import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveProgress;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
+import com.schooltimetable.engine.solver.Solver;
 import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
@@ -695,27 +696,41 @@ class CpSatSolverTest {
     assertThat(result.objective()).isEqualTo(greedy.objective());
   }
 
-  /**
-   * 600 Lessons of one Class group for 35 Slots: the greedy repair is far from giving up when its
-   * share of the time limit ends.
-   */
+  /** The limit is so long that what this test itself takes cannot reach a quarter of it. */
   @Test
-  void theGreedyWarmStartTakesAtMostAQuarterOfTheTimeLimit() {
-    ProblemBuilder builder = problem().grid(grid(5, 7)).teacher("T").classGroup("A", 20);
-    IntStream.range(0, 600).forEach(i -> builder.lesson("L" + i, "T", "A", 1));
+  void theGreedyWarmStartGetsAQuarterOfTheTimeLimitAndCpSatWhatRemains() {
+    Duration limit = Duration.ofHours(1);
+    Duration taken = Duration.ofMillis(50);
+    List<Duration> shares = new ArrayList<>();
+    Solver warmStarter =
+        (problem, options, listener, cancellation) -> {
+          shares.add(options.timeLimit());
+          try {
+            Thread.sleep(taken);
+          } catch (InterruptedException e) {
+            throw new AssertionError(e);
+          }
+          return SolveResult.without(SolveStatus.UNKNOWN, taken);
+        };
     List<CpSolver> runs = new ArrayList<>();
     CpSatSolver solver =
-        new CpSatSolver(() -> {
-          CpSolver run = new CpSolver();
-          runs.add(run);
-          return run;
-        });
+        new CpSatSolver(
+            () -> {
+              CpSolver run = new CpSolver();
+              runs.add(run);
+              return run;
+            },
+            warmStarter);
 
-    SolveResult result = solver.solve(builder.build(), new SolveOptions(Duration.ofSeconds(4)));
+    solver.solve(
+        problem().teacher("T").classGroup("A", 20).lesson("L", "T", "A", 1).build(),
+        new SolveOptions(limit));
 
-    assertThat(result.timetable()).isEmpty();
-    // 3 s are left after a greedy share of 1 s; the margin covers building the model.
-    assertThat(runs.getFirst().getParameters().getMaxTimeInSeconds()).isBetween(1.5, 3.0);
+    assertThat(shares).containsExactly(limit.dividedBy(4));
+    // What the warm start took is gone, and nothing else of its share.
+    assertThat(runs.getFirst().getParameters().getMaxTimeInSeconds())
+        .isGreaterThan(limit.minus(limit.dividedBy(4)).toMillis() / 1e3)
+        .isLessThanOrEqualTo(limit.minus(taken).toMillis() / 1e3);
   }
 
   // FR-1 AC2

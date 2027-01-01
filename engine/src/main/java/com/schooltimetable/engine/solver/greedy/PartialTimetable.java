@@ -39,6 +39,14 @@ final class PartialTimetable {
     private static final Blockers NEVER = new Blockers(false, List.of());
   }
 
+  /**
+   * How counting a Session changes the spread rules of its Lesson.
+   *
+   * @param cost of the weighted deviation of the soft ones
+   * @param shortfall of the Sessions missing to reach the minimums of the hard ones
+   */
+  private record SpreadChange(long cost, int shortfall) {}
+
   /** One limit of a hard spread rule. */
   record RuleLimit(SpreadRule rule, SpreadRule.Limit limit) {}
 
@@ -55,7 +63,10 @@ final class PartialTimetable {
   /** Per spread rule, the Sessions starting in the Days of each of its limits. */
   private final Map<String, int[]> spreadCounts = new HashMap<>();
 
-  /** The Sessions missing to reach the minimums of the hard spread rules. */
+  /**
+   * The Sessions missing to reach the minimums of the hard spread rules, kept up to date by {@link
+   * #place} and {@link #remove}.
+   */
   private int shortfall;
 
   PartialTimetable(Problem problem) {
@@ -207,11 +218,12 @@ final class PartialTimetable {
   }
 
   /**
-   * Counts {@code change} Sessions of the Lesson on the Day and returns the change of the weighted
-   * deviation of its soft spread rules.
+   * Counts {@code change} Sessions of the Lesson on the Day in its spread rules. The caller adds
+   * the returned shortfall change to {@link #shortfall}.
    */
-  private long countSpread(Session session, int day, int change) {
+  private SpreadChange countSpread(Session session, int day, int change) {
     long cost = 0;
+    int missing = 0;
     for (SpreadRule rule : spreadRules.getOrDefault(session.lesson().id(), List.of())) {
       int[] counts = spreadCounts(rule);
       for (int i = 0; i < counts.length; i++) {
@@ -219,7 +231,7 @@ final class PartialTimetable {
         if (limit.days().contains(day)) {
           long before = limit.deviation(counts[i]);
           if (rule.isHard()) {
-            shortfall +=
+            missing +=
                 Math.max(0, limit.minimum() - counts[i] - change)
                     - Math.max(0, limit.minimum() - counts[i]);
           }
@@ -228,7 +240,7 @@ final class PartialTimetable {
         }
       }
     }
-    return cost;
+    return new SpreadChange(cost, missing);
   }
 
   /** The H11 or H12 limit the Session would break, the Teacher being free in its Slots (H1). */
@@ -288,14 +300,18 @@ final class PartialTimetable {
             .anyMatch(set -> b.studentSetIds().stream().anyMatch(o -> problem.overlaps(set, o)));
   }
 
-  /** Places the Session and returns the increase of the weighted soft score. */
+  /**
+   * Places the Session, updating the {@link #shortfall}, and returns the increase of the weighted
+   * soft score.
+   */
   long place(Session session, Slot start, List<String> roomIds) {
     Assignment assignment = new Assignment(session.id(), start, roomIds);
     Placed added = new Placed(session, assignment);
     placed.put(session.id(), added);
     int day = start.day();
     long spread = lessonDay(session)[day]++ > 0 ? 1 : 0;
-    long spreadRuleCost = countSpread(session, day, 1);
+    SpreadChange spreadChange = countSpread(session, day, 1);
+    shortfall += spreadChange.shortfall();
     long gaps = 0;
     long undesired = 0;
     long limits = 0;
@@ -327,17 +343,18 @@ final class PartialTimetable {
     }
     return problem.weights().gaps() * gaps
         + problem.weights().spread() * spread
-        + spreadRuleCost
+        + spreadChange.cost()
         + undesired
         + limits
         + problem.weights().changes() * (changed(session, assignment) ? 1L : 0L);
   }
 
+  /** Takes the placed Session out, updating the {@link #shortfall}. */
   void remove(Session session) {
     Placed removed = placed.remove(session.id());
     Slot start = removed.assignment().start();
     lessonDay(session)[start.day()]--;
-    countSpread(session, start.day(), -1);
+    shortfall += countSpread(session, start.day(), -1).shortfall();
     for (Slot slot : grid.occupied(start, session.length())) {
       occupants.get(slot).remove(removed);
       for (String teacherId : session.lesson().teacherIds()) {
