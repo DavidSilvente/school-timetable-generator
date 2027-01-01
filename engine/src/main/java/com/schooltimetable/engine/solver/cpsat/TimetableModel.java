@@ -3,9 +3,6 @@ package com.schooltimetable.engine.solver.cpsat;
 import com.google.ortools.sat.BoolVar;
 import com.google.ortools.sat.CpModel;
 import com.google.ortools.sat.CpSolver;
-import com.google.ortools.sat.CpSolverStatus;
-import com.google.ortools.sat.DecisionStrategyProto.DomainReductionStrategy;
-import com.google.ortools.sat.DecisionStrategyProto.VariableSelectionStrategy;
 import com.google.ortools.sat.IntVar;
 import com.google.ortools.sat.LinearArgument;
 import com.google.ortools.sat.LinearExpr;
@@ -27,20 +24,14 @@ import com.schooltimetable.engine.model.Timetable;
 import com.schooltimetable.engine.solver.cpsat.SessionVariables.Vars;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
-import java.util.function.ToIntFunction;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 /** The CP-SAT model of one Problem, with variables only on pruned domains (H5–H8, H10). */
 final class TimetableModel {
@@ -55,11 +46,6 @@ final class TimetableModel {
   private final boolean countChanges;
   private final LinearExprBuilder changedCount = LinearExpr.newBuilder();
 
-  private final Set<ModelVariant> variants;
-
-  /** The groups of interchangeable Sessions, each by index; only with a symmetry variant. */
-  private final List<List<Vars>> interchangeable = new ArrayList<>();
-
   /**
    * @param warmStart the solution hint when the Problem has no Reference timetable (the Reference
    *     is always the hint when present)
@@ -67,16 +53,6 @@ final class TimetableModel {
    *     {@link #minimizeChangesFirst()} needs
    */
   TimetableModel(Problem problem, Optional<Timetable> warmStart, boolean countChanges) {
-    this(problem, warmStart, countChanges, Set.of());
-  }
-
-  /** As above, with the formulations of {@code variants}; none in production. */
-  TimetableModel(
-      Problem problem,
-      Optional<Timetable> warmStart,
-      boolean countChanges,
-      Set<ModelVariant> variants) {
-    this.variants = variants;
     this.problem = problem;
     this.countChanges = countChanges;
     this.grid = problem.timeGrid();
@@ -94,10 +70,6 @@ final class TimetableModel {
     addUndesiredSlots();
     problem.teachers().forEach(this::addLimits);
     addReference();
-    addSymmetryBreaking();
-    if (variants.contains(ModelVariant.DAY_STRATEGY)) {
-      addDayStrategy();
-    }
     problem.reference().or(() -> warmStart).ifPresent(this::addHints);
     model.minimize(objective);
   }
@@ -473,172 +445,9 @@ final class TimetableModel {
         });
   }
 
-  // Symmetry breaking (variants)
-
-  private void addSymmetryBreaking() {
-    boolean bySlot = variants.contains(ModelVariant.SYMMETRY_SLOTS);
-    if (!bySlot && !variants.contains(ModelVariant.SYMMETRY_DAYS)) {
-      return;
-    }
-    interchangeable.addAll(interchangeableSessions());
-    for (List<Vars> group : interchangeable) {
-      if (bySlot) {
-        // Strictly: they share the Lesson's Teachers, so H1 keeps their starts apart.
-        order(
-            group,
-            slot -> slot.day() * grid.periodCount() + slot.period(),
-            grid.dayCount() * grid.periodCount(),
-            1);
-      } else {
-        order(group, Slot::day, grid.dayCount(), 0);
-      }
-    }
-  }
-
-  /**
-   * Sessions of one Lesson and length that can trade their whole Assignments without changing
-   * feasibility or the objective: they have the same domains, and every constraint and term reads
-   * them together, except those that name one Session. So a Session with a Pin (H8) is left out,
-   * and one with a Reference Assignment too when the changes (S4) are counted.
-   */
-  private List<List<Vars>> interchangeableSessions() {
-    Set<SessionId> compared =
-        problem.weights().changes() != 0 || countChanges
-            ? firstAssignments(problem.reference()).keySet()
-            : Set.of();
-    List<List<Vars>> groups = new ArrayList<>();
-    for (Lesson lesson : problem.lessons()) {
-      Map<Integer, List<Vars>> byLength = new TreeMap<>();
-      for (Session session : lesson.sessions()) {
-        if (problem.pinOf(session.id()).isEmpty() && !compared.contains(session.id())) {
-          byLength
-              .computeIfAbsent(session.length(), length -> new ArrayList<>())
-              .add(vars.get(session.id()));
-        }
-      }
-      byLength.values().stream().filter(group -> group.size() > 1).forEach(groups::add);
-    }
-    return groups;
-  }
-
-  /**
-   * Each Session of {@code group} is at a position at least {@code gap} after the one before it.
-   * With a ladder of "starts at this position or earlier" literals per Session, every step is a
-   * clause, later[t] =&gt; earlier[t - gap], which propagates both bounds at once; one comparison
-   * of the two start positions as linear sums would propagate much less.
-   */
-  private void order(List<Vars> group, ToIntFunction<Slot> position, int positions, int gap) {
-    BoolVar[] earlier = startedBy(group.get(0), position, positions);
-    for (Vars next : group.subList(1, group.size())) {
-      BoolVar[] later = startedBy(next, position, positions);
-      for (int t = 0; t < positions; t++) {
-        if (later[t] != never) {
-          model.addImplication(later[t], t < gap ? never : earlier[t - gap]);
-        }
-      }
-      earlier = later;
-    }
-  }
-
-  /** Per position, whether the Session starts at it or earlier. */
-  private BoolVar[] startedBy(Vars v, ToIntFunction<Slot> position, int positions) {
-    List<List<BoolVar>> starts = new ArrayList<>();
-    for (int t = 0; t < positions; t++) {
-      starts.add(new ArrayList<>());
-    }
-    v.starts().forEach((slot, x) -> starts.get(position.applyAsInt(slot)).add(x));
-    BoolVar[] started = new BoolVar[positions];
-    BoolVar before = never;
-    for (int t = 0; t < positions; t++) {
-      if (!starts.get(t).isEmpty()) {
-        BoolVar now = model.newBoolVar("started " + v.session().id() + " " + t);
-        model.addEquality(
-            LinearExpr.newBuilder().add(before).add(SessionVariables.sum(starts.get(t))), now);
-        before = now;
-      }
-      started[t] = before;
-    }
-    return started;
-  }
-
-  /**
-   * The hinted Assignments of each group of interchangeable Sessions, handed out again in the order
-   * of their starts, so that the hint satisfies the symmetry breaking.
-   */
-  private Map<SessionId, Assignment> inSymmetryOrder(Map<SessionId, Assignment> hinted) {
-    for (List<Vars> group : interchangeable) {
-      List<Assignment> found =
-          group.stream()
-              .map(v -> hinted.remove(v.session().id()))
-              .filter(Objects::nonNull)
-              .sorted(Comparator.comparing(Assignment::start))
-              .toList();
-      for (int i = 0; i < found.size(); i++) {
-        SessionId id = group.get(i).session().id();
-        hinted.put(id, new Assignment(id, found.get(i).start(), found.get(i).roomIds()));
-      }
-    }
-    return hinted;
-  }
-
-  // Day level (variants)
-
-  /**
-   * Branches first on the starts of the Lessons under a soft spread rule, one Day after another,
-   * and takes each: the Lessons with most Sessions first, and every other Day before the rest, as
-   * the rules on pairs of consecutive Days and on alternate Days ask. Of the parallel workers, only
-   * the one with a fixed search follows it. The branching is on x and not on a count per Day, which
-   * presolve would remove and with it the strategy.
-   */
-  private void addDayStrategy() {
-    Set<String> ruled =
-        problem.spreadRules().stream()
-            .filter(rule -> !rule.isHard())
-            .flatMap(rule -> rule.lessonIds().stream())
-            .collect(Collectors.toSet());
-    List<Integer> days =
-        IntStream.range(0, grid.dayCount())
-            .boxed()
-            .sorted(Comparator.comparingInt(day -> day % 2))
-            .toList();
-    List<BoolVar> starts =
-        problem.lessons().stream()
-            .filter(lesson -> ruled.contains(lesson.id()))
-            .sorted(Comparator.comparingInt((Lesson l) -> l.sessionLengths().size()).reversed())
-            .flatMap(lesson ->
-                days.stream()
-                    .flatMap(day -> variables.startsOn(List.of(lesson.id()), Set.of(day)).stream()))
-            .toList();
-    if (!starts.isEmpty()) {
-      model.addDecisionStrategy(
-          starts.toArray(BoolVar[]::new),
-          VariableSelectionStrategy.CHOOSE_FIRST,
-          DomainReductionStrategy.SELECT_MAX_VALUE);
-    }
-  }
-
-  /**
-   * Completes the hint on x and z into one on every variable, which auxiliary variables at day and
-   * count level follow from: one worker solves the model with the hinted ones fixed. A hint that
-   * breaks a hard constraint, or takes too long to complete, stays as it is.
-   */
-  private void completeHint() {
-    CpSolver solver = new CpSolver();
-    solver
-        .getParameters()
-        .setFixVariablesToTheirHintedValue(true)
-        .setStopAfterFirstSolution(true)
-        .setNumWorkers(1)
-        .setMaxTimeInSeconds(5);
-    CpSolverStatus status = solver.solve(model);
-    if (status == CpSolverStatus.OPTIMAL || status == CpSolverStatus.FEASIBLE) {
-      hint(solver);
-    }
-  }
-
   /** Seeds the search with {@code timetable} (formalization §5, warm start). */
   private void addHints(Timetable timetable) {
-    inSymmetryOrder(firstAssignments(Optional.of(timetable)))
+    firstAssignments(Optional.of(timetable))
         .forEach((id, before) -> {
           Vars v = vars.get(id);
           if (v == null) {
@@ -654,9 +463,6 @@ final class TimetableModel {
             }
           }
         });
-    if (variants.contains(ModelVariant.DAY_HINT)) {
-      completeHint();
-    }
   }
 
   /** The first Assignment of each Session, as the Verifier reads a Timetable (S5.1). */

@@ -101,8 +101,8 @@ tasks.register<Test>("xhsttRun") {
 tasks.register<Test>("xhsttExperiment") {
   group = "verification"
   description =
-      "Solves XHSTT SpainSchool with model variants, interleaved: -Pvariant=base,<name> -Prounds=3 " +
-          "-PxhsttLimitSeconds=60 -PcpSatParams='<SatParameters text>'."
+      "Solves XHSTT SpainSchool with solver variants, interleaved: -Pvariant=default,plain " +
+          "-Prounds=3 -PxhsttLimitSeconds=60 -PcpSatParams='<SatParameters text>'."
   testClassesDirs = sourceSets.test.get().output.classesDirs
   classpath = sourceSets.test.get().runtimeClasspath
   inputs.files(downloadXhstt)
@@ -111,7 +111,7 @@ tasks.register<Test>("xhsttExperiment") {
       layout.buildDirectory.file("xhstt/SpainSchool.xml").get().asFile.absolutePath)
   systemProperty(
       "xhstt.limitSeconds", providers.gradleProperty("xhsttLimitSeconds").getOrElse("60"))
-  systemProperty("xhstt.variant", providers.gradleProperty("variant").getOrElse("base"))
+  systemProperty("xhstt.variant", providers.gradleProperty("variant").getOrElse("default"))
   systemProperty("xhstt.rounds", providers.gradleProperty("rounds").getOrElse("1"))
   systemProperty("xhstt.cpSatParams", providers.gradleProperty("cpSatParams").getOrElse(""))
   systemProperty(

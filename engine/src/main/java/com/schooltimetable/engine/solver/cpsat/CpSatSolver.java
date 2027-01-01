@@ -20,16 +20,20 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
  * The optimization mode of {@code docs/formalization.md} §2–§5 on CP-SAT (ADR-0001).
  *
- * <p>With {@link ModelVariant#LNS}, a plain run that proves nothing is followed by a large
- * neighbourhood search: CP-SAT again and again, each time with most Sessions kept at their start. A
- * changes-first solve of a Problem with a Reference timetable keeps its two phases and has no such
- * search.
+ * <p>A plain run that proves nothing is followed by a large neighbourhood search: CP-SAT again and
+ * again, each time with most Sessions kept at their start. A changes-first solve of a Problem with
+ * a Reference timetable keeps its two phases and has no such search.
  */
 public final class CpSatSolver implements Solver {
 
@@ -48,11 +52,17 @@ public final class CpSatSolver implements Solver {
   /** The time limit of one step of the neighbourhood search. */
   private static final Duration STEP_LIMIT = Duration.ofSeconds(5);
 
+  /** Runs an action once after a delay, unless it is closed before. */
+  interface Alarm {
+    Cancellation.Registration set(Duration delay, Runnable action);
+  }
+
   private static final System.Logger LOG = System.getLogger(CpSatSolver.class.getName());
 
   private final Supplier<CpSolver> solvers;
   private final Solver warmStarter;
-  private final Set<ModelVariant> variants;
+  private final boolean neighbourhoods;
+  private final Alarm alarm;
 
   public CpSatSolver() {
     this(CpSolver::new);
@@ -60,23 +70,28 @@ public final class CpSatSolver implements Solver {
 
   /** For tests, which count the CP-SAT runs. */
   CpSatSolver(Supplier<CpSolver> solvers) {
-    this(solvers, new GreedySolver(), Set.of());
+    this(solvers, new GreedySolver());
   }
 
   /** For tests, which also watch the warm start. */
   CpSatSolver(Supplier<CpSolver> solvers, Solver warmStarter) {
-    this(solvers, warmStarter, Set.of());
+    this(solvers, warmStarter, true);
   }
 
-  /** For tests, which measure and check the {@link ModelVariant}s. */
-  CpSatSolver(Supplier<CpSolver> solvers, Set<ModelVariant> variants) {
-    this(solvers, new GreedySolver(), variants);
+  /**
+   * For tests and measurements: without {@code neighbourhoods}, the plain run has the whole time
+   * limit and no neighbourhood search follows it.
+   */
+  CpSatSolver(Supplier<CpSolver> solvers, Solver warmStarter, boolean neighbourhoods) {
+    this(solvers, warmStarter, neighbourhoods, CpSatSolver::after);
   }
 
-  CpSatSolver(Supplier<CpSolver> solvers, Solver warmStarter, Set<ModelVariant> variants) {
+  /** For tests, which ring the alarm that ends the part of the plain run themselves. */
+  CpSatSolver(Supplier<CpSolver> solvers, Solver warmStarter, boolean neighbourhoods, Alarm alarm) {
     this.solvers = solvers;
     this.warmStarter = warmStarter;
-    this.variants = Set.copyOf(variants);
+    this.neighbourhoods = neighbourhoods;
+    this.alarm = alarm;
   }
 
   @Override
@@ -95,15 +110,24 @@ public final class CpSatSolver implements Solver {
       return best.result(SolveResult.without(SolveStatus.UNKNOWN, best.elapsed()));
     }
     boolean changesFirst = options.minimizeChangesFirst() && problem.reference().isPresent();
-    TimetableModel model = new TimetableModel(problem, greedy, changesFirst, variants);
-    Search search = new Search(solvers, model, options, cancellation, best);
+    TimetableModel model = new TimetableModel(problem, greedy, changesFirst);
+    Search search = new Search(solvers, model, options, cancellation, best, alarm);
     if (changesFirst) {
       return best.result(search.changesFirst());
     }
     return best.result(
-        variants.contains(ModelVariant.LNS)
-            ? search.thenNeighbourhoods(new Neighbourhoods(problem))
-            : search.once());
+        neighbourhoods ? search.thenNeighbourhoods(new Neighbourhoods(problem)) : search.once());
+  }
+
+  /** An {@link Alarm} on a thread of its own, which is gone once the alarm is closed. */
+  static Cancellation.Registration after(Duration delay, Runnable action) {
+    ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    var _ = timer.schedule(action, delay.toNanos(), TimeUnit.NANOSECONDS);
+    return () -> {
+      // Drops the action if it is still waiting; close() waits for it if it is running.
+      timer.shutdownNow();
+      timer.close();
+    };
   }
 
   /** The CP-SAT runs of one solve, which share its time limit and its best Timetable. */
@@ -112,7 +136,8 @@ public final class CpSatSolver implements Solver {
       TimetableModel model,
       SolveOptions options,
       Cancellation cancellation,
-      BestSoFar best) {
+      BestSoFar best,
+      Alarm alarm) {
 
     /**
      * Phase 1 minimizes the changed Sessions; phase 2 minimizes the weighted objective without
@@ -142,9 +167,9 @@ public final class CpSatSolver implements Solver {
     }
 
     /**
-     * The plain run on its part of the time limit and then, unless it proved something,
-     * neighbourhood steps on the rest. A step that may move every Session is the whole Problem, so
-     * only such a step can prove the result OPTIMAL.
+     * The plain run on its part of the time limit (longer while there is no Timetable) and then,
+     * unless it proved something, neighbourhood steps on the rest. A step that may move every
+     * Session is the whole Problem, so only such a step can prove the result OPTIMAL.
      */
     SolveResult thenNeighbourhoods(Neighbourhoods neighbourhoods) {
       Duration part = options.timeLimit().dividedBy(PLAIN_DIVISOR);
@@ -152,8 +177,10 @@ public final class CpSatSolver implements Solver {
       if (plain.compareTo(options.timeLimit()) >= 0) {
         return once();
       }
-      CpSolver solver = solverFor(plain);
-      SolveResult first = result(solver, run(solver, false));
+      boolean started = best.timetable().isPresent();
+      CpSolver solver = started ? solverFor(plain) : solverFor();
+      SolveResult first =
+          result(solver, started ? run(solver, false) : runUntilFoundAfter(plain, solver));
       if (first.status() == SolveStatus.OPTIMAL
           || first.status() == SolveStatus.INFEASIBLE
           || cancellation.isCancelled()) {
@@ -161,8 +188,8 @@ public final class CpSatSolver implements Solver {
       }
       SolveResult start = best.result(first);
       if (start.timetable().isEmpty()) {
-        // Nothing to search around: the plain run starts over on what is left.
-        return once();
+        // Nothing to search around, and the run had the whole time limit.
+        return first;
       }
       Timetable current = start.timetable().orElseThrow();
       long cost = start.objective().getAsLong();
@@ -188,7 +215,7 @@ public final class CpSatSolver implements Solver {
           }
           if (improved) {
             LOG.log(
-                Level.INFO,
+                Level.DEBUG,
                 "Neighbourhood step at {0} s, {1} Sessions free: objective {2}",
                 best.elapsed().toMillis() / 1000.0,
                 free.size(),
@@ -225,7 +252,35 @@ public final class CpSatSolver implements Solver {
           : SolveResult.without(status, elapsed);
     }
 
+    /**
+     * A run without a Timetable to start from, stopped once {@code part} has passed and there is
+     * one. Until then it goes on: ending it would throw away its search for a first Timetable, or
+     * for a proof that there is none.
+     */
+    private SolveStatus runUntilFoundAfter(Duration part, CpSolver solver) {
+      AtomicBoolean over = new AtomicBoolean();
+      BooleanSupplier done = () -> over.get() && best.timetable().isPresent();
+      Runnable endOfPart =
+          () -> {
+            over.set(true);
+            if (done.getAsBoolean()) {
+              solver.stopSearch();
+            }
+          };
+      try (var _ = alarm.set(part, endOfPart)) {
+        return run(solver, false, done);
+      }
+    }
+
     private SolveStatus run(CpSolver solver, boolean changesFirst) {
+      return run(solver, changesFirst, () -> false);
+    }
+
+    /**
+     * @param done asked at each solution and log line: whether the run has done enough, which stops
+     *     it as a cancellation does
+     */
+    private SolveStatus run(CpSolver solver, boolean changesFirst, BooleanSupplier done) {
       CpSolverSolutionCallback onSolution =
           new CpSolverSolutionCallback() {
             @Override
@@ -234,13 +289,16 @@ public final class CpSatSolver implements Solver {
                   changesFirst ? value(model.changedCount()) : 0,
                   value(model.objective()),
                   () -> model.timetable(this::booleanValue));
+              if (done.getAsBoolean()) {
+                stopSearch();
+              }
             }
           };
       // stopSearch does nothing until the search exists, so a cancellation that arrives while it is
       // being created is caught by its first log line.
       solver.getParameters().setLogSearchProgress(true).setLogToStdout(false);
       solver.setLogCallback(line -> {
-        if (cancellation.isCancelled()) {
+        if (cancellation.isCancelled() || done.getAsBoolean()) {
           solver.stopSearch();
         }
       });

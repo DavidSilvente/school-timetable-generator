@@ -28,10 +28,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
@@ -39,13 +37,18 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Solves SpainSchool with {@link ModelVariant}s, alternating them run by run; {@code ./gradlew :engine:xhsttExperiment -Pvariant=base,<name> -Prounds=3}. It measures:
- * only a timetable that the Verifier rejects, or scores differently, fails it.
+ * Solves SpainSchool with the production solver and the plain one, alternating them run by run;
+ * {@code ./gradlew :engine:xhsttExperiment -Pvariant=default,plain -Prounds=3}. It measures: only a
+ * timetable that the Verifier rejects, or scores differently, fails it.
  */
 @Tag("xhsttExperiment")
 class XhsttExperimentTest {
 
-  private static final String BASE = "base";
+  /** As production solves. */
+  private static final String DEFAULT = "default";
+
+  /** One plain CP-SAT run, without the neighbourhood search after it. */
+  private static final String PLAIN = "plain";
 
   static {
     Loader.loadNativeLibraries();
@@ -53,9 +56,9 @@ class XhsttExperimentTest {
 
   @Test
   void measuresTheVariants() throws IOException {
-    // Comma-separated variants; one may combine several with "+".
-    List<String> names = Arrays.asList(System.getProperty("xhstt.variant", BASE).split(","));
-    List<Set<ModelVariant>> variants = names.stream().map(XhsttExperimentTest::parse).toList();
+    // Comma-separated variants.
+    List<String> names = Arrays.asList(System.getProperty("xhstt.variant", DEFAULT).split(","));
+    List<Boolean> neighbourhoods = names.stream().map(XhsttExperimentTest::searches).toList();
     SatParameters params = parameters(System.getProperty("xhstt.cpSatParams", "").strip()).build();
     int rounds = Integer.getInteger("xhstt.rounds", 1);
     SolveOptions limit =
@@ -95,7 +98,7 @@ class XhsttExperimentTest {
                 },
                 (problem, options, listener, cancellation) ->
                     warmStart[0] = greedy.solve(problem, options, listener, cancellation),
-                variants.get(i));
+                neighbourhoods.get(i));
         double load = load();
         SolveResult result = solver.solve(imported.problem(), limit);
         String line =
@@ -153,32 +156,15 @@ class XhsttExperimentTest {
     return ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
   }
 
-  /** {@code base}, or the names of one or more variants joined with "+". */
-  private static Set<ModelVariant> parse(String name) {
-    Set<ModelVariant> variants = EnumSet.noneOf(ModelVariant.class);
-    if (name.equals(BASE)) {
-      return variants;
-    }
-    for (String part : name.split("\\+", -1)) {
-      variants.add(
-          Arrays.stream(ModelVariant.values())
-              .filter(v -> name(v).equals(part))
-              .findFirst()
-              .orElseThrow(() ->
-                  new IllegalArgumentException(
-                      "Unknown variant \"" + part + "\"; valid names: " + validNames())));
-    }
-    return variants;
-  }
-
-  private static String name(ModelVariant variant) {
-    return variant.name().toLowerCase(Locale.ROOT).replace('_', '-');
-  }
-
-  private static String validNames() {
-    return Stream.concat(
-            Stream.of(BASE), Arrays.stream(ModelVariant.values()).map(XhsttExperimentTest::name))
-        .collect(Collectors.joining(", "));
+  /** Whether the variant {@code name} searches neighbourhoods. */
+  private static boolean searches(String name) {
+    return switch (name) {
+      case DEFAULT -> true;
+      case PLAIN -> false;
+      default ->
+          throw new IllegalArgumentException(
+              "Unknown variant \"" + name + "\"; valid names: " + DEFAULT + ", " + PLAIN);
+    };
   }
 
   private static SatParameters.Builder parameters(String text) throws TextFormat.ParseException {
