@@ -12,8 +12,7 @@ import org.junit.jupiter.api.Timeout;
 
 class RoomChoicesTest {
 
-  private static final List<String> ROOMS =
-      IntStream.range(0, 12).mapToObj(i -> "R" + i).toList();
+  private static final List<String> ROOMS = IntStream.range(0, 12).mapToObj(i -> "R" + i).toList();
 
   @Test
   void listsTheChoicesInTheOrderOfTheCandidates() {
@@ -25,8 +24,7 @@ class RoomChoicesTest {
   @Test
   void leavesOutTheRoomsThatALaterRoleNeeds() {
     assertThat(
-            RoomChoices.distinct(
-                List.of(List.of("A", "B", "C"), List.of("A", "B"), List.of("A"))))
+            RoomChoices.distinct(List.of(List.of("A", "B", "C"), List.of("A", "B"), List.of("A"))))
         .containsExactly(List.of("C", "B", "A"));
   }
 

@@ -39,10 +39,10 @@ import java.util.stream.IntStream;
  *
  * <p>Every event becomes a Lesson of one-period Sessions with one Room type per role to assign,
  * named after the role; a role that only a soft AssignResource asks to assign is left out, so that
- * the constraint never hardens the model. A preassigned resource that is never assigned is a Teacher; one that may
- * also be assigned adds a Room type to the Lesson. That role takes any Room of the type, so unless
- * the event preassigns them all, the Room is reported as dropped from AvoidClashes. A time at which
- * a Room is unavailable is a Lesson pinned there that holds it.
+ * the constraint never hardens the model. A preassigned resource that is never assigned is a
+ * Teacher; one that may also be assigned adds a Room type to the Lesson. That role takes any Room
+ * of the type, so unless the event preassigns them all, the Room is reported as dropped from
+ * AvoidClashes. A time at which a Room is unavailable is a Lesson pinned there that holds it.
  */
 public final class XhsttImport {
 

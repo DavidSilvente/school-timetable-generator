@@ -462,7 +462,8 @@ class XhsttImportTest {
             new XhsttConstraint.AssignResource(hard("gym"), List.of("A"), "Gym"),
             new XhsttConstraint.AssignResource(soft("pista"), List.of("A"), "Pista"),
             new XhsttConstraint.PreferResources(hard("gyms"), List.of("A"), Set.of("G1"), "Gym"),
-            new XhsttConstraint.PreferResources(hard("pistas"), List.of("A"), Set.of("P1"), "Pista"));
+            new XhsttConstraint.PreferResources(
+                hard("pistas"), List.of("A"), Set.of("P1"), "Pista"));
 
     XhsttImport imported = XhsttImport.of(instance);
 

@@ -17,8 +17,8 @@ public final class RoomChoices {
    * of the candidates. Without roles, the single empty choice.
    *
    * <p>A partial choice is only extended when it can be completed, so the work grows with the
-   * number of choices returned, not with the number of partial ones. That number can still be large:
-   * k roles over n Rooms that serve them all have n!/(n-k)! choices.
+   * number of choices returned, not with the number of partial ones. That number can still be
+   * large: k roles over n Rooms that serve them all have n!/(n-k)! choices.
    */
   public static List<List<String>> distinct(List<List<String>> candidatesByRole) {
     List<List<String>> choices = new ArrayList<>();
@@ -51,8 +51,8 @@ public final class RoomChoices {
   }
 
   /**
-   * Whether the roles from {@code first} on can each take a different candidate that is not taken: a
-   * bipartite matching, grown by augmenting paths.
+   * Whether the roles from {@code first} on can each take a different candidate that is not taken:
+   * a bipartite matching, grown by augmenting paths.
    */
   private static boolean completable(
       List<List<String>> candidatesByRole, int first, Set<String> taken) {
