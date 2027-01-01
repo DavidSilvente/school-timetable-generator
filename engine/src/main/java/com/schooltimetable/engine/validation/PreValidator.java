@@ -12,11 +12,14 @@ import com.schooltimetable.engine.model.StudentGroup;
 import com.schooltimetable.engine.model.Teacher;
 import com.schooltimetable.engine.model.TimeGrid;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -201,7 +204,7 @@ public final class PreValidator {
     });
   }
 
-  /** Whether the Problem has a Room of the type large enough for the Lesson. */
+  /** Whether the Problem has enough Rooms of the type, large enough, for the Lesson's roles. */
   private void roomFits(Lesson lesson, String type) {
     OptionalInt largest = roomsOfType(type).stream().mapToInt(Room::capacity).max();
     if (largest.isEmpty()) {
@@ -230,6 +233,29 @@ public final class PreValidator {
           OptionalInt.of(students(lesson)),
           largest,
           Optional.empty());
+    } else {
+      // The roles of a Session need distinct Rooms (H3), and a role takes only its type.
+      int roles = Collections.frequency(lesson.roomTypes(), type);
+      List<String> fitting =
+          roomsOfType(type).stream()
+              .filter(r -> r.capacity() >= students(lesson))
+              .map(Room::id)
+              .sorted()
+              .toList();
+      if (roles > fitting.size()) {
+        add(
+            Check.ROOM_TYPE_OVERLOAD,
+            List.of(),
+            List.of(),
+            fitting,
+            List.of(lesson.id()),
+            List.of(),
+            List.of(),
+            Optional.of(type),
+            OptionalInt.of(roles),
+            OptionalInt.of(fitting.size()),
+            Optional.empty());
+      }
     }
   }
 
@@ -356,6 +382,7 @@ public final class PreValidator {
   }
 
   private void pinRoom(Pin pin, Session session) {
+    Set<String> taken = new HashSet<>();
     for (int role = 0; role < pin.roomIds().size(); role++) {
       if (pin.roomIds().get(role).isEmpty()) {
         continue;
@@ -366,7 +393,9 @@ public final class PreValidator {
       boolean wrongType = !room.type().equals(type);
       int students = students(session.lesson());
       boolean tooSmall = room.capacity() < students;
-      if (wrongType || tooSmall) {
+      // A Room given to an earlier role cannot take this one too (H3).
+      boolean repeated = !taken.add(room.id());
+      if (wrongType || tooSmall || repeated) {
         // The numbers are given only when the Room is too small.
         add(
             Check.PIN_ROOM_INVALID,

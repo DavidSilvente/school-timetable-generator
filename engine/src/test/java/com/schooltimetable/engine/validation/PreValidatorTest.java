@@ -172,12 +172,61 @@ class PreValidatorTest {
             .room("G", 30, "gym")
             .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "gym"));
 
+    // Too few Rooms for one Session, and too few Room-Slots over the week.
     assertThat(PreValidator.check(builder.build()))
         .containsExactly(
             new Expected(Check.ROOM_TYPE_OVERLOAD)
                 .rooms("G")
+                .lessons("L")
                 .roomType("gym")
                 .numbers(2, 1)
+                .finding(),
+            new Expected(Check.ROOM_TYPE_OVERLOAD)
+                .rooms("G")
+                .roomType("gym")
+                .numbers(2, 1)
+                .finding());
+  }
+
+  @Test
+  void roomTypeOverloadWithinOneSessionOfALesson() {
+    // G2 is too small for the audience, so both roles are left with G1.
+    ProblemBuilder builder =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G1", 30, "gym")
+            .room("G2", 10, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "gym"));
+
+    assertThat(PreValidator.check(builder.build()))
+        .containsExactly(
+            new Expected(Check.ROOM_TYPE_OVERLOAD)
+                .rooms("G1")
+                .lessons("L")
+                .roomType("gym")
+                .numbers(2, 1)
+                .finding());
+  }
+
+  @Test
+  void pinWithOneRoomInTwoRoles() {
+    ProblemBuilder builder =
+        problem()
+            .teacher("T")
+            .classGroup("A", 20)
+            .room("G1", 30, "gym")
+            .room("G2", 30, "gym")
+            .lesson("L", List.of("T"), List.of("A"), List.of(1), List.of("gym", "gym"))
+            .pinRooms("L", 0, 0, 0, "G1", "G1");
+
+    assertThat(PreValidator.check(builder.build()))
+        .containsExactly(
+            new Expected(Check.PIN_ROOM_INVALID)
+                .rooms("G1")
+                .lessons("L")
+                .sessions(new SessionId("L", 0))
+                .roomType("gym")
                 .finding());
   }
 
