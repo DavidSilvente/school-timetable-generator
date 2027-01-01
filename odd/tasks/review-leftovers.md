@@ -14,10 +14,13 @@ Non-goals: web, CSV and UI texts for new codes (out of this wave, L1 "Pendientes
 
 ## Tasks
 
-- T1 S2: pre-validation of duplicate Room roles over too few Rooms and of a Pin with one Room in two roles. Route: worker. Commit: —.
-- T2 S3: RoomChoices without n^k. Route: worker. Commit: —.
-- T3 S4: soft AssignResource / PreferResources listed as dropped. Route: worker. Risk: item 3 (the import contract). Commit: —.
-- T4 S5: checkSpreadRule reports like the rest of Problem. Route: worker. Commit: —.
+- [x] T1 S2: pre-validation of duplicate Room roles over too few Rooms and of a Pin with one Room in two roles. Route: worker. Commit: 90d6952.
+  - RED: `PreValidatorTest#roomTypeOverloadWithinOneSessionOfALesson` and `#pinWithOneRoomInTwoRoles` got no Finding. GREEN: `:engine:test`.
+- [x] T2 S3: RoomChoices without n^k. Route: worker. Commit: d4ab5a9 (format in d1e76bd).
+  - RED: `RoomChoicesTest`, both `findsNoChoice…` cases, `OutOfMemoryError` on the old code; the order tests passed on it. GREEN: `:engine:test`; old and new lists equal on 1,000,000 random inputs.
+- [x] T3 S4: soft AssignResource / PreferResources listed as dropped. Route: worker. Risk: item 3 (the import contract). Commit: c1ec69c (format in d1e76bd).
+  - RED: `XhsttImportTest#dropsASoftAssignResourceAndLeavesItsRoleUnassigned` and `#requiresARoomForARoleWithAHardAndASoftAssignResource`, nothing listed. GREEN: `:engine:test`, `:engine:xhsttTest`.
+- [ ] T4 S5: checkSpreadRule reports like the rest of Problem. Route: worker. Commit: —. Blocked: needs `web/.../InvalidProblemText.java` (L5).
 
 ## Log
 
@@ -83,3 +86,5 @@ Pendientes conocidos, fuera de esta ola:
   - Power: "Enchufado y LPM apagado (Recomendado)" — "Igual que la ronda 2 en adelante de la ola 3 (JVM ~780–960 %). Si detecto batería o Low Power Mode activado, freno esa tanda."
 - L3 Parent (2026-12-31 17:24): `pmset -g batt` "Battery Power, 95%; discharging", `lowpowermode 1`, load 1.64 1.63 1.83. Timed batches wait for AC power with Low Power Mode off (L2 "Power"). Engram memory tools are not available in this session, so there is no Engram mirror of this document.
 - L4 Parent (2027-01-01 12:40): work stopped on 2026-12-31 at the weekly usage limit, before any code. User verbatim on resuming: "si, continua". Engram is available again, so this document is mirrored under `odd/<feature-name>/tasks`. Power now: battery 45 %, `lowpowermode 1`; the three fronts write code in parallel, timed batches still wait for AC power with Low Power Mode off (L2 "Power"). The `gentle-ai` binary is not on this machine's PATH, so there is no native review assessment.
+- L5 Worker (2027-01-01): T4 is not committed. No `InvalidProblemException` code fits a spread rule, and a new one breaks compilation of the exhaustive switch in `web/src/main/java/com/schooltimetable/web/InvalidProblemText.java` (`:web:compileJava`: "the switch expression does not cover all possible input values"), outside the allowed paths. A patch with the three codes, the engine change, its tests and the Spanish texts is outside the repository; `./gradlew check` passed with it in a scratch copy (RED there: the three cases threw a plain `IllegalArgumentException`). It also adds "Spread rule" to `noun()`, which today throws for a `DUPLICATE_ID` of a spread rule.
+- L6 Worker (2027-01-01): decisions. A Lesson short of Rooms for one Session is a `ROOM_TYPE_OVERLOAD` naming the Lesson, with roles and fitting Rooms as `required` and `available`; a role has exactly one Room type, so a count per type is exact. A repeated pinned Room is `PIN_ROOM_INVALID`. The web UI cannot build either input (one Room type per Lesson), and its texts for these codes would not fit them. A role with only a soft AssignResource is left out of the model; a role without any AssignResource stays required, as before. Soft PreferResources was already dropped and listed. Final checks on d1e76bd: `./gradlew check` and `./gradlew :engine:xhsttTest` successful (`:engine:test` 441 tests, 1 skipped; `xhsttTest` 10).
