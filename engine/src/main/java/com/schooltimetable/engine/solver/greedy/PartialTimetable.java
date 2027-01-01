@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -60,10 +59,6 @@ final class PartialTimetable {
   private final Map<String, int[]> lessonDays = new HashMap<>();
   private final Map<SessionId, Assignment> reference = new HashMap<>();
   private final Map<String, List<SpreadRule>> spreadRules = new HashMap<>();
-
-  // Asked on every try, so worked out once per Lesson id.
-  private final Map<String, Set<String>> clashingLessons = new HashMap<>();
-  private final Map<String, Set<String>> lessonClassGroups = new HashMap<>();
 
   /** Per spread rule, the Sessions starting in the Days of each of its limits. */
   private final Map<String, int[]> spreadCounts = new HashMap<>();
@@ -123,10 +118,8 @@ final class PartialTimetable {
       return false;
     }
     Lesson lesson = session.lesson();
-    for (String teacherId : lesson.teacherIds()) {
-      if (exceededLimit(teacherId, start, session) != null) {
-        return false;
-      }
+    if (!lesson.teacherIds().stream().allMatch(id -> exceededLimit(id, start, session) == null)) {
+      return false;
     }
     for (Slot slot : grid.occupied(start, session.length())) {
       if (unavailable(lesson, slot)) {
@@ -202,16 +195,12 @@ final class PartialTimetable {
   }
 
   private boolean unavailable(Lesson lesson, Slot slot) {
-    for (String teacherId : lesson.teacherIds()) {
-      if (problem.teacher(teacherId).orElseThrow().unavailable().contains(slot)) {
-        return true;
-      }
-    }
-    return false;
+    return lesson.teacherIds().stream()
+        .anyMatch(id -> problem.teacher(id).orElseThrow().unavailable().contains(slot));
   }
 
   private boolean clash(Lesson lesson, List<String> roomIds, Placed other) {
-    return clashingLessons(lesson).contains(other.session().lesson().id())
+    return clash(lesson, other.session().lesson())
         || !Collections.disjoint(roomIds, other.assignment().roomIds());
   }
 
@@ -305,17 +294,6 @@ final class PartialTimetable {
     return (int) Arrays.stream(day).filter(sessions -> sessions > 0).count();
   }
 
-  /** The ids of the Lessons that share a Teacher or a Student with this one, itself included. */
-  private Set<String> clashingLessons(Lesson lesson) {
-    return clashingLessons.computeIfAbsent(
-        lesson.id(),
-        id ->
-            problem.lessons().stream()
-                .filter(other -> clash(lesson, other))
-                .map(Lesson::id)
-                .collect(Collectors.toSet()));
-  }
-
   private boolean clash(Lesson a, Lesson b) {
     return a.teacherIds().stream().anyMatch(b.teacherIds()::contains)
         || a.studentSetIds().stream()
@@ -372,15 +350,13 @@ final class PartialTimetable {
   }
 
   /** Takes the placed Session out, updating the {@link #shortfall}. */
-  // The very object put in is the one to take out, and comparing Sessions by value is slow.
-  @SuppressWarnings("ReferenceEquality")
   void remove(Session session) {
     Placed removed = placed.remove(session.id());
     Slot start = removed.assignment().start();
     lessonDay(session)[start.day()]--;
     shortfall += countSpread(session, start.day(), -1).shortfall();
     for (Slot slot : grid.occupied(start, session.length())) {
-      occupants.get(slot).removeIf(other -> other == removed);
+      occupants.get(slot).remove(removed);
       for (String teacherId : session.lesson().teacherIds()) {
         busy(teacherBusy, teacherId)[slot.day()][slot.period()]--;
       }
@@ -399,16 +375,12 @@ final class PartialTimetable {
   }
 
   private Set<String> classGroups(Lesson lesson) {
-    return lessonClassGroups.computeIfAbsent(
-        lesson.id(),
-        id -> {
-          Set<String> groups = new LinkedHashSet<>();
-          for (String setId : lesson.studentSetIds()) {
-            StudentGroup set = problem.studentSet(setId).orElseThrow();
-            groups.add(set.parentId().orElse(setId));
-          }
-          return groups;
-        });
+    Set<String> groups = new LinkedHashSet<>();
+    for (String setId : lesson.studentSetIds()) {
+      StudentGroup set = problem.studentSet(setId).orElseThrow();
+      groups.add(set.parentId().orElse(setId));
+    }
+    return groups;
   }
 
   private static int gaps(int[] busy) {

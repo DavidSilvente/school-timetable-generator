@@ -34,7 +34,6 @@ import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
-import java.util.function.ObjLongConsumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
@@ -45,37 +44,25 @@ import java.util.stream.IntStream;
  * hard constraint, {@link Repair} goes on from there until the timetable is complete and feasible;
  * the result is {@code UNKNOWN} if the time limit or a cancellation comes first, if the repair
  * stops making progress, or if no timetable is possible.
- *
- * <p>{@link Improvement} can then lower the soft score of the timetable. Only tests and the
- * experiment harness turn it on, while it is being measured.
  */
 public final class GreedySolver implements Solver {
 
   private final LongSupplier nanoTime;
-  private final UnaryOperator<BooleanSupplier> searchStop;
-  private final boolean improve;
+  private final UnaryOperator<BooleanSupplier> repairStop;
 
   public GreedySolver() {
     this(System::nanoTime, UnaryOperator.identity());
   }
 
-  /** For tests, which stop a solve in the middle of the repair. */
-  GreedySolver(LongSupplier nanoTime, UnaryOperator<BooleanSupplier> searchStop) {
-    this(nanoTime, searchStop, false);
-  }
-
   /**
-   * For tests and the experiment harness.
+   * For tests, which stop a solve in the middle of the repair.
    *
    * @param nanoTime the clock of the time limit
-   * @param searchStop wraps the stop that {@link Repair} and {@link Improvement}, and nothing else,
-   *     ask
-   * @param improve whether {@link Improvement} follows the construction or the repair
+   * @param repairStop wraps the stop that {@link Repair}, and nothing else, asks
    */
-  GreedySolver(LongSupplier nanoTime, UnaryOperator<BooleanSupplier> searchStop, boolean improve) {
+  GreedySolver(LongSupplier nanoTime, UnaryOperator<BooleanSupplier> repairStop) {
     this.nanoTime = nanoTime;
-    this.searchStop = searchStop;
-    this.improve = improve;
+    this.repairStop = repairStop;
   }
 
   @Override
@@ -88,15 +75,8 @@ public final class GreedySolver implements Solver {
     if (cancellation.isCancelled()) {
       return SolveResult.without(SolveStatus.UNKNOWN, best.elapsed());
     }
-    Construction construction =
-        new Construction(problem, options.timeLimit(), cancellation, nanoTime, searchStop);
-    SolveResult constructed = construction.run();
-    // The pass reports each better timetable, so that a cancellation keeps the last one.
     SolveResult result =
-        improve && constructed.timetable().isPresent()
-            ? construction.improve(
-                constructed, (timetable, objective) -> best.offer(0, objective, () -> timetable))
-            : constructed;
+        new Construction(problem, options.timeLimit(), cancellation, nanoTime, repairStop).run();
     result.timetable().ifPresent(t -> best.offer(0, result.objective().getAsLong(), () -> t));
     return best.result(result);
   }
@@ -107,7 +87,7 @@ public final class GreedySolver implements Solver {
   /** A Lesson, or all the Lessons of a Block. */
   private record Unit(String id, List<Together> forced, List<Together> free) {}
 
-  record Choice(Slot start, List<List<String>> rooms, long cost) {}
+  private record Choice(Slot start, List<List<String>> rooms, long cost) {}
 
   /** One run. */
   private static final class Construction {
@@ -116,26 +96,23 @@ public final class GreedySolver implements Solver {
     private final Duration timeLimit;
     private final Cancellation cancellation;
     private final LongSupplier nanoTime;
-    private final UnaryOperator<BooleanSupplier> searchStop;
+    private final UnaryOperator<BooleanSupplier> repairStop;
     private final long started;
     private final PartialTimetable timetable;
     private final List<Slot> slots;
     private final Map<SessionId, List<List<String>>> usableRooms = new HashMap<>();
-
-    /** Every group of Sessions that share a start, pinned ones first, once {@link #run} ran. */
-    private List<Together> groups;
 
     Construction(
         Problem problem,
         Duration timeLimit,
         Cancellation cancellation,
         LongSupplier nanoTime,
-        UnaryOperator<BooleanSupplier> searchStop) {
+        UnaryOperator<BooleanSupplier> repairStop) {
       this.problem = problem;
       this.timeLimit = timeLimit;
       this.cancellation = cancellation;
       this.nanoTime = nanoTime;
-      this.searchStop = searchStop;
+      this.repairStop = repairStop;
       this.started = nanoTime.getAsLong();
       this.timetable = new PartialTimetable(problem);
       this.slots =
@@ -153,13 +130,10 @@ public final class GreedySolver implements Solver {
         return SolveResult.without(SolveStatus.UNKNOWN, elapsed());
       }
       List<Together> pins = pins();
-      groups = new ArrayList<>(pins);
-      units.get().forEach(unit -> groups.addAll(unit.forced()));
-      units.get().forEach(unit -> groups.addAll(unit.free()));
       Optional<SolveResult> constructed =
           construct(pins, units.get()) ? feasible() : Optional.empty();
       return constructed
-          .or(() -> repair() ? feasible() : Optional.empty())
+          .or(() -> repair(pins, units.get()) ? feasible() : Optional.empty())
           .orElseGet(() -> SolveResult.without(SolveStatus.UNKNOWN, elapsed()));
     }
 
@@ -238,59 +212,24 @@ public final class GreedySolver implements Solver {
           .allMatch(unit -> unit.free().stream().allMatch(this::placeBest));
     }
 
-    private boolean repair() {
-      Optional<List<List<Slot>>> domains = domains();
-      return domains.isPresent()
-          && new Repair(
-                  timetable, groups, domains.get(), this::rooms, searchStop.apply(this::stopped))
-              .run();
-    }
-
-    /**
-     * Runs {@link Improvement} on the timetable that {@link #run} returned and returns the best it
-     * found, which is that one if none is better.
-     *
-     * @param improved told that timetable and then each better one
-     */
-    SolveResult improve(SolveResult found, ObjLongConsumer<Timetable> improved) {
-      Timetable[] best = {found.timetable().orElseThrow()};
-      long[] objective = {found.objective().getAsLong()};
-      improved.accept(best[0], objective[0]);
-      domains()
-          .ifPresent(domains ->
-              new Improvement(
-                      timetable,
-                      groups,
-                      domains,
-                      this::rooms,
-                      (group, start) -> tryAt(timetable, group, start),
-                      searchStop.apply(this::stopped))
-                  .run(
-                      problem,
-                      objective[0],
-                      (better, score) -> {
-                        best[0] = better;
-                        objective[0] = score;
-                        improved.accept(better, score);
-                      }));
-      return new SolveResult(
-          SolveStatus.FEASIBLE, Optional.of(best[0]), OptionalLong.of(objective[0]), elapsed());
-    }
-
-    /** The starts each group could take in an empty week; empty if there was a stop. */
-    private Optional<List<List<Slot>>> domains() {
+    private boolean repair(List<Together> pins, List<Unit> units) {
+      List<Together> groups = new ArrayList<>(pins);
+      units.forEach(unit -> groups.addAll(unit.forced()));
+      units.forEach(unit -> groups.addAll(unit.free()));
+      // The starts each group could take in an empty week.
       PartialTimetable empty = new PartialTimetable(problem);
       List<List<Slot>> domains = new ArrayList<>();
       for (Together group : groups) {
         if (stopped()) {
-          return Optional.empty();
+          return false;
         }
         domains.add(
             group.fixedStart().map(List::of).orElse(slots).stream()
                 .filter(start -> tryAt(empty, group, start).isPresent())
                 .toList());
       }
-      return Optional.of(domains);
+      return new Repair(timetable, groups, domains, this::rooms, repairStop.apply(this::stopped))
+          .run();
     }
 
     private Session session(Pin pin) {
@@ -441,17 +380,7 @@ public final class GreedySolver implements Solver {
       for (Session session : group.sessions()) {
         List<String> bestRooms = List.of();
         long bestCost = Long.MAX_VALUE;
-        List<List<String>> options = rooms(session);
-        if (options.size() == 1) {
-          // With nothing to compare, placing it once is enough.
-          if (!timetable.canPlace(session, start, options.getFirst())) {
-            break;
-          }
-          total += timetable.place(session, start, options.getFirst());
-          chosen.add(options.getFirst());
-          continue;
-        }
-        for (List<String> rooms : options) {
+        for (List<String> rooms : rooms(session)) {
           if (timetable.canPlace(session, start, rooms)) {
             long cost = timetable.place(session, start, rooms);
             timetable.remove(session);
