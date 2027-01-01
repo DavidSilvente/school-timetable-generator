@@ -12,6 +12,8 @@ import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveProgress;
 import com.schooltimetable.engine.solver.SolveResult;
 import com.schooltimetable.engine.solver.SolveStatus;
+import com.schooltimetable.engine.solver.Solver;
+import com.schooltimetable.engine.solver.greedy.GreedySolver;
 import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
@@ -166,6 +168,53 @@ class LargeNeighbourhoodSearchTest {
     assertThat(result.status()).isEqualTo(SolveStatus.FEASIBLE);
     // What is left of the limit, as without the variant.
     assertThat(maxSeconds(0)).isGreaterThan(10).isLessThanOrEqualTo(15);
+  }
+
+  @Test
+  void aPlainRunWithoutASolutionLeavesTheSearchTheGreedyTimetable() {
+    Problem problem = medium();
+    Cancellation cancellation = new Cancellation();
+
+    SolveResult result =
+        withoutPlainSolution(cancellation, 4, new GreedySolver())
+            .solve(problem, OPTIONS, progress::add, cancellation);
+
+    // The greedy Timetable, and then what the steps found around it.
+    assertThat(progress.size()).isGreaterThan(1);
+    assertThat(result.objective()).hasValue(progress.getLast().objective());
+    assertThat(maxSeconds(1)).isEqualTo(5);
+    assertValid(problem, result, "medium");
+  }
+
+  @Test
+  void aPlainRunWithoutAnyTimetableStartsOverOnTheRestOfTheLimit() {
+    Problem problem = ModelVariantsTest.repeatedSessions(new Random(1));
+    Solver none =
+        (p, options, listener, cancellation) ->
+            SolveResult.without(SolveStatus.UNKNOWN, Duration.ZERO);
+
+    SolveResult result =
+        withoutPlainSolution(new Cancellation(), Integer.MAX_VALUE, none).solve(problem, OPTIONS);
+
+    assertThat(runs).hasSize(2);
+    assertThat(maxSeconds(1)).isGreaterThan(15);
+    assertThat(result.status()).isEqualTo(SolveStatus.OPTIMAL);
+  }
+
+  /** The first run stops before it searches. Cancels when run number {@code last} is created. */
+  private CpSatSolver withoutPlainSolution(Cancellation cancellation, int last, Solver greedy) {
+    return new CpSatSolver(
+        () -> {
+          CpSolver solver = new CpSolver();
+          solver.getParameters().setStopAfterPresolve(runs.isEmpty());
+          runs.add(solver);
+          if (runs.size() == last) {
+            cancellation.cancel();
+          }
+          return solver;
+        },
+        greedy,
+        Set.of(ModelVariant.LNS));
   }
 
   private double maxSeconds(int run) {
