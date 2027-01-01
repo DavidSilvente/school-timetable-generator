@@ -31,7 +31,10 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 /**
@@ -44,6 +47,24 @@ import java.util.stream.IntStream;
  */
 public final class GreedySolver implements Solver {
 
+  private final LongSupplier nanoTime;
+  private final UnaryOperator<BooleanSupplier> repairStop;
+
+  public GreedySolver() {
+    this(System::nanoTime, UnaryOperator.identity());
+  }
+
+  /**
+   * For tests, which stop a solve in the middle of the repair.
+   *
+   * @param nanoTime the clock of the time limit
+   * @param repairStop wraps the stop that {@link Repair}, and nothing else, asks
+   */
+  GreedySolver(LongSupplier nanoTime, UnaryOperator<BooleanSupplier> repairStop) {
+    this.nanoTime = nanoTime;
+    this.repairStop = repairStop;
+  }
+
   @Override
   public SolveResult solve(
       Problem problem,
@@ -54,7 +75,8 @@ public final class GreedySolver implements Solver {
     if (cancellation.isCancelled()) {
       return SolveResult.without(SolveStatus.UNKNOWN, best.elapsed());
     }
-    SolveResult result = new Construction(problem, options.timeLimit(), cancellation).run();
+    SolveResult result =
+        new Construction(problem, options.timeLimit(), cancellation, nanoTime, repairStop).run();
     result.timetable().ifPresent(t -> best.offer(0, result.objective().getAsLong(), () -> t));
     return best.result(result);
   }
@@ -73,15 +95,25 @@ public final class GreedySolver implements Solver {
     private final Problem problem;
     private final Duration timeLimit;
     private final Cancellation cancellation;
-    private final long started = System.nanoTime();
+    private final LongSupplier nanoTime;
+    private final UnaryOperator<BooleanSupplier> repairStop;
+    private final long started;
     private final PartialTimetable timetable;
     private final List<Slot> slots;
     private final Map<SessionId, List<List<String>>> usableRooms = new HashMap<>();
 
-    Construction(Problem problem, Duration timeLimit, Cancellation cancellation) {
+    Construction(
+        Problem problem,
+        Duration timeLimit,
+        Cancellation cancellation,
+        LongSupplier nanoTime,
+        UnaryOperator<BooleanSupplier> repairStop) {
       this.problem = problem;
       this.timeLimit = timeLimit;
       this.cancellation = cancellation;
+      this.nanoTime = nanoTime;
+      this.repairStop = repairStop;
+      this.started = nanoTime.getAsLong();
       this.timetable = new PartialTimetable(problem);
       this.slots =
           IntStream.range(0, problem.timeGrid().dayCount())
@@ -196,7 +228,8 @@ public final class GreedySolver implements Solver {
                 .filter(start -> tryAt(empty, group, start).isPresent())
                 .toList());
       }
-      return new Repair(timetable, groups, domains, this::rooms, this::stopped).run();
+      return new Repair(timetable, groups, domains, this::rooms, repairStop.apply(this::stopped))
+          .run();
     }
 
     private Session session(Pin pin) {
@@ -371,7 +404,7 @@ public final class GreedySolver implements Solver {
     }
 
     private Duration elapsed() {
-      return Duration.ofNanos(System.nanoTime() - started);
+      return Duration.ofNanos(nanoTime.getAsLong() - started);
     }
 
     private boolean stopped() {

@@ -40,8 +40,17 @@ final class Repair {
 
   private record Removal(int by, Slot start, int removed) {}
 
-  /** A start for a group, its Rooms and the groups that must leave. */
-  private record Move(Slot start, List<List<String>> rooms, List<Integer> removed, long price) {}
+  /**
+   * A start for a group, its Rooms and the groups that must leave.
+   *
+   * @param price of the removals and the missed minimums
+   * @param softCost the increase of the weighted soft score of the group's Sessions
+   */
+  private record Move(
+      Slot start, List<List<String>> rooms, List<Integer> removed, long price, long softCost) {}
+
+  private static final Comparator<Move> CHEAPEST =
+      Comparator.comparingLong(Move::price).thenComparingLong(Move::softCost);
 
   private final PartialTimetable timetable;
   private final List<Together> groups;
@@ -151,57 +160,77 @@ final class Repair {
   /** The cheapest start by removals and missed minimums, then by soft score; ties at random. */
   private Move bestMove(int g, List<Slot> starts) {
     Move best = null;
-    long bestCost = 0;
     int ties = 0;
     for (Slot start : starts) {
       if (stopped.getAsBoolean()) {
         return best;
       }
-      Map<Integer, List<Assignment>> removed = new LinkedHashMap<>();
-      List<List<String>> chosen = new ArrayList<>();
-      long cost = 0;
-      for (Session session : groups.get(g).sessions()) {
-        List<String> bestRooms = null;
-        long bestPrice = Long.MAX_VALUE;
-        long bestRoomsCost = Long.MAX_VALUE;
-        for (List<String> option : rooms.apply(session)) {
-          Map<Integer, List<Assignment>> more = new LinkedHashMap<>();
-          if (clear(g, session, start, option, more)) {
-            long price = price(g, start, more);
-            long added = timetable.place(session, start, option);
-            timetable.remove(session);
-            if (price < bestPrice || (price == bestPrice && added < bestRoomsCost)) {
-              bestRooms = option;
-              bestPrice = price;
-              bestRoomsCost = added;
-            }
-          }
-          restore(more);
-        }
-        if (bestRooms == null) {
-          break;
-        }
-        clear(g, session, start, bestRooms, removed);
-        cost += timetable.place(session, start, bestRooms);
-        chosen.add(bestRooms);
-      }
-      boolean possible = chosen.size() == groups.get(g).sessions().size();
-      long price = price(g, start, removed) + SHORTFALL_PRICE * timetable.shortfall();
-      groups.get(g).sessions().subList(0, chosen.size()).forEach(timetable::remove);
-      restore(removed);
-      if (!possible) {
+      Optional<Move> tried = tryMove(g, start);
+      if (tried.isEmpty()) {
         continue;
       }
-      boolean better =
-          best == null || price < best.price() || (price == best.price() && cost < bestCost);
-      boolean tie = !better && price == best.price() && cost == bestCost;
-      ties = better ? 1 : ties + (tie ? 1 : 0);
-      if (better || (tie && random.nextInt(ties) == 0)) {
-        best = new Move(start, chosen, List.copyOf(removed.keySet()), price);
-        bestCost = cost;
+      Move move = tried.get();
+      int order = best == null ? -1 : CHEAPEST.compare(move, best);
+      ties = order < 0 ? 1 : ties + (order == 0 ? 1 : 0);
+      if (order < 0 || (order == 0 && random.nextInt(ties) == 0)) {
+        best = move;
       }
     }
     return best;
+  }
+
+  /**
+   * The move of the group to this start, or empty if a Session cannot go there. It is tried on the
+   * timetable itself and undone, so the same Assignments stay placed. Those that were removed on
+   * the way are placed again, which puts them last in the order that later tries follow.
+   */
+  private Optional<Move> tryMove(int g, Slot start) {
+    List<Session> sessions = groups.get(g).sessions();
+    Map<Integer, List<Assignment>> removed = new LinkedHashMap<>();
+    List<List<String>> chosen = new ArrayList<>();
+    long softCost = 0;
+    for (Session session : sessions) {
+      Optional<List<String>> roomIds = cheapestRooms(g, session, start);
+      if (roomIds.isEmpty()) {
+        break;
+      }
+      clear(g, session, start, roomIds.get(), removed);
+      softCost += timetable.place(session, start, roomIds.get());
+      chosen.add(roomIds.get());
+    }
+    // Priced before the undo: the shortfall is that of the timetable with the group at this start.
+    long price = price(g, start, removed) + SHORTFALL_PRICE * timetable.shortfall();
+    sessions.subList(0, chosen.size()).forEach(timetable::remove);
+    restore(removed);
+    return chosen.size() == sessions.size()
+        ? Optional.of(new Move(start, chosen, List.copyOf(removed.keySet()), price, softCost))
+        : Optional.empty();
+  }
+
+  /**
+   * The Rooms for the Session at this start with the fewest removals, then the lowest soft cost;
+   * the first of them on a tie. Empty if no choice of Rooms can be cleared. Tried and undone as in
+   * {@link #tryMove}.
+   */
+  private Optional<List<String>> cheapestRooms(int g, Session session, Slot start) {
+    List<String> best = null;
+    long bestPrice = Long.MAX_VALUE;
+    long bestSoftCost = Long.MAX_VALUE;
+    for (List<String> option : rooms.apply(session)) {
+      Map<Integer, List<Assignment>> removed = new LinkedHashMap<>();
+      if (clear(g, session, start, option, removed)) {
+        long price = price(g, start, removed);
+        long softCost = timetable.place(session, start, option);
+        timetable.remove(session);
+        if (price < bestPrice || (price == bestPrice && softCost < bestSoftCost)) {
+          best = option;
+          bestPrice = price;
+          bestSoftCost = softCost;
+        }
+      }
+      restore(removed);
+    }
+    return Optional.ofNullable(best);
   }
 
   /**
