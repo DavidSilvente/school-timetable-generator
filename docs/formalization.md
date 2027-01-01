@@ -205,6 +205,20 @@ there is no hard score level (ADR-0001).
   forward search: remove the Sessions in the way and place them again) until the
   timetable is feasible, its share ends, or it gives up after 100 moves per group
   of Sessions without progress.
+- **Large neighbourhood search.** The first CP-SAT run gets max(15 s, a third of
+  the time limit), and the whole limit when that is 15 s or less. If at the end
+  of that part there is no timetable, it goes on until the first one or the end
+  of the limit, so neither the search for a first timetable nor a proof of
+  infeasibility starts over. When it proves neither optimality nor
+  infeasibility, the rest of the limit goes to short runs (5 s at most) of the
+  same model. Each keeps the start of every Session outside a neighbourhood
+  equal to that of the best timetable, leaves Rooms free, and is accepted if its
+  objective is not worse. Neighbourhoods are a random share of the Sessions,
+  whose size adapts, or the Sessions of two random Days; Sessions that a
+  Simultaneous block holds at one time are freed together. The bound of such a
+  run says nothing about the Problem: the result is OPTIMAL only if a run that
+  freed every Session proved it. Changes-first solves against a Reference
+  timetable keep their two phases without this search.
 - **Minimal changes first** (regeneration, PRD FR-5). With a Reference, the
   solver can minimize lexicographically: phase 1 minimizes the number of
   changed Sessions $\sum_s m_s$ (defined as S4, also when $w_4 = 0$); phase 2
