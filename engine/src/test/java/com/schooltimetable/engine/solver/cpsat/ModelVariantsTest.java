@@ -6,6 +6,7 @@ import static com.schooltimetable.engine.ProblemBuilder.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.ortools.Loader;
+import com.google.ortools.sat.CpModelProto;
 import com.google.ortools.sat.CpSolver;
 import com.google.ortools.sat.CpSolverSolutionCallback;
 import com.google.ortools.sat.CpSolverStatus;
@@ -26,6 +27,7 @@ import com.schooltimetable.engine.verifier.TimetableVerifier;
 import com.schooltimetable.engine.verifier.VerificationReport;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -34,6 +36,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -235,6 +238,101 @@ class ModelVariantsTest {
               atRooms("L", 1, 1, 0, "R1"),
               atRooms("L", 2, 1, 1, "R2"));
     }
+  }
+
+  @Test
+  void theDayStrategyDecidesTheDaysOfTheLessonsUnderSoftSpreadRules() {
+    Problem problem =
+        week()
+            .grid(
+                new TimeGrid(
+                    List.of("Mon", "Tue", "Wed"),
+                    List.of(new Period("P1", false), new Period("P2", false))))
+            .lesson("L", "T", "G", 1, 1)
+            .lesson("M", "T", "G", 1)
+            .lesson("N", "T", "G", 1)
+            .softSpread("soft", 1, List.of("L", "M"), ProblemBuilder.limit(0, 1, 0))
+            .hardSpread("hard", List.of("N"), ProblemBuilder.limit(0, 1, 0))
+            .build();
+
+    CpModelProto proto = model(problem, ModelVariant.DAY_STRATEGY).cpModel().model();
+
+    assertThat(proto.getSearchStrategyList()).hasSize(1);
+    // The Lesson with more Sessions first, on every other Day and then the rest. N has no soft
+    // rule.
+    assertThat(proto.getSearchStrategy(0).getExprsList())
+        .extracting(e -> proto.getVariables(e.getVars(0)).getName())
+        .containsExactly(
+            names("L#0 0", "L#1 0", "L#0 2", "L#1 2", "L#0 1", "L#1 1", "M#0 0", "M#0 2", "M#0 1"));
+    assertThat(model(problem).cpModel().model().getSearchStrategyList()).isEmpty();
+  }
+
+  @Test
+  void theDayStrategySurvivesPresolve() {
+    // More than presolve can solve on its own.
+    Problem problem = repeatedSessions(new Random(1));
+    TimetableModel model = model(problem, ModelVariant.DAY_STRATEGY);
+    CpSolver solver = new CpSolver();
+    solver
+        .getParameters()
+        .setNumWorkers(8)
+        .setLogSearchProgress(true)
+        .setLogToStdout(false)
+        .setLogToResponse(true);
+
+    solver.solve(model.cpModel());
+
+    assertThat(solver.response().getSolveLog().split("Presolved optimization model", 2))
+        .hasSize(2)
+        .satisfies(parts -> assertThat(parts[1]).contains("Search strategy:"));
+  }
+
+  @Test
+  void theDayHintCoversEveryVariable() {
+    ProblemBuilder builder =
+        week()
+            .weights(1, 1, 0, 0)
+            .lesson("L", "T", "G", 1, 1)
+            .softSpread("soft", 3, List.of("L"), ProblemBuilder.limit(0, 1, 0))
+            .reference(at("L", 0, 0, 0), at("L", 1, 0, 1));
+
+    TimetableModel model =
+        model(builder.build(), ModelVariant.DAY_HINT, ModelVariant.SYMMETRY_DAYS);
+    CpModelProto proto = model.cpModel().model();
+
+    assertThat(proto.getSolutionHint().getVarsList()).hasSize(proto.getVariablesCount());
+    CpSolver solver = new CpSolver();
+    solver.getParameters().setFixVariablesToTheirHintedValue(true);
+    assertThat(solver.solve(model.cpModel())).isEqualTo(CpSolverStatus.OPTIMAL);
+    // Both Sessions on Monday: one over the spread and over the rule.
+    assertThat(Math.round(solver.objectiveValue())).isEqualTo(4);
+  }
+
+  @Test
+  void aHintThatBreaksAHardConstraintStaysPartial() {
+    // Both Sessions at once, so the Teacher clashes.
+    Problem problem =
+        week().lesson("L", "T", "G", 1, 1).reference(at("L", 0, 0, 0), at("L", 1, 0, 0)).build();
+
+    CpModelProto proto = model(problem, ModelVariant.DAY_HINT).cpModel().model();
+
+    // x of both Sessions at the four Slots.
+    assertThat(proto.getSolutionHint().getVarsList()).hasSize(8);
+  }
+
+  /** The names of the x of each "Session Day", at both periods of the Day. */
+  private static String[] names(String... sessionDays) {
+    return Arrays.stream(sessionDays)
+        .map(text -> text.split(" ", -1))
+        .flatMap(part ->
+            IntStream.range(0, 2)
+                .mapToObj(
+                    period -> "x " + part[0] + " " + new Slot(Integer.parseInt(part[1]), period)))
+        .toArray(String[]::new);
+  }
+
+  private static TimetableModel model(Problem problem, ModelVariant... variants) {
+    return new TimetableModel(problem, Optional.empty(), false, Set.of(variants));
   }
 
   /** At least {@code minimum} Sessions, and at most one more, on one or two of the three Days. */

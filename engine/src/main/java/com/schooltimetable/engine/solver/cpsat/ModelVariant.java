@@ -8,5 +8,9 @@ enum ModelVariant {
   /** Interchangeable Sessions start in the order of their indices. */
   SYMMETRY_SLOTS,
   /** Interchangeable Sessions are on Days in the order of their indices. */
-  SYMMETRY_DAYS
+  SYMMETRY_DAYS,
+  /** A decision strategy on the starts, Day by Day, of the Lessons under soft spread rules. */
+  DAY_STRATEGY,
+  /** A hint of every variable, the day and count level ones included, not only of x and z. */
+  DAY_HINT
 }

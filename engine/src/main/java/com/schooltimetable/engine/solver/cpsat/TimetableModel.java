@@ -3,6 +3,9 @@ package com.schooltimetable.engine.solver.cpsat;
 import com.google.ortools.sat.BoolVar;
 import com.google.ortools.sat.CpModel;
 import com.google.ortools.sat.CpSolver;
+import com.google.ortools.sat.CpSolverStatus;
+import com.google.ortools.sat.DecisionStrategyProto.DomainReductionStrategy;
+import com.google.ortools.sat.DecisionStrategyProto.VariableSelectionStrategy;
 import com.google.ortools.sat.IntVar;
 import com.google.ortools.sat.LinearArgument;
 import com.google.ortools.sat.LinearExpr;
@@ -36,6 +39,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** The CP-SAT model of one Problem, with variables only on pruned domains (H5–H8, H10). */
 final class TimetableModel {
@@ -90,6 +95,9 @@ final class TimetableModel {
     problem.teachers().forEach(this::addLimits);
     addReference();
     addSymmetryBreaking();
+    if (variants.contains(ModelVariant.DAY_STRATEGY)) {
+      addDayStrategy();
+    }
     problem.reference().or(() -> warmStart).ifPresent(this::addHints);
     model.minimize(objective);
   }
@@ -543,6 +551,66 @@ final class TimetableModel {
     return hinted;
   }
 
+  // Day level (variants)
+
+  /**
+   * Branches first on the starts of the Lessons under a soft spread rule, one Day after another,
+   * and takes each: the Lessons with most Sessions first, and every other Day before the rest, as
+   * the rules on pairs of consecutive Days and on alternate Days ask. Of the parallel workers, only
+   * the one with a fixed search follows it. The branching is on x and not on a count per Day, which
+   * presolve would remove and with it the strategy.
+   */
+  private void addDayStrategy() {
+    Set<String> ruled =
+        problem.spreadRules().stream()
+            .filter(rule -> !rule.isHard())
+            .flatMap(rule -> rule.lessonIds().stream())
+            .collect(Collectors.toSet());
+    List<Integer> days =
+        IntStream.range(0, grid.dayCount())
+            .boxed()
+            .sorted(Comparator.comparingInt(day -> day % 2))
+            .toList();
+    List<BoolVar> starts =
+        problem.lessons().stream()
+            .filter(lesson -> ruled.contains(lesson.id()))
+            .sorted(Comparator.comparingInt((Lesson l) -> l.sessionLengths().size()).reversed())
+            .flatMap(lesson ->
+                days.stream()
+                    .flatMap(day -> variables.startsOn(List.of(lesson.id()), Set.of(day)).stream()))
+            .toList();
+    if (!starts.isEmpty()) {
+      model.addDecisionStrategy(
+          starts.toArray(BoolVar[]::new),
+          VariableSelectionStrategy.CHOOSE_FIRST,
+          DomainReductionStrategy.SELECT_MAX_VALUE);
+    }
+  }
+
+  /**
+   * Completes the hint on x and z into one on every variable, which auxiliary variables at day and
+   * count level follow from: one worker solves the model with the hinted ones fixed. A hint that
+   * breaks a hard constraint, or takes too long to complete, stays as it is.
+   */
+  private void completeHint() {
+    CpSolver solver = new CpSolver();
+    solver
+        .getParameters()
+        .setFixVariablesToTheirHintedValue(true)
+        .setStopAfterFirstSolution(true)
+        .setNumWorkers(1)
+        .setMaxTimeInSeconds(5);
+    CpSolverStatus status = solver.solve(model);
+    if (status != CpSolverStatus.OPTIMAL && status != CpSolverStatus.FEASIBLE) {
+      return;
+    }
+    model.clearHints();
+    var hint = model.getBuilder().getSolutionHintBuilder();
+    for (int i = 0; i < solver.response().getSolutionCount(); i++) {
+      hint.addVars(i).addValues(solver.response().getSolution(i));
+    }
+  }
+
   /** Seeds the search with {@code timetable} (formalization §5, warm start). */
   private void addHints(Timetable timetable) {
     inSymmetryOrder(firstAssignments(Optional.of(timetable)))
@@ -561,6 +629,9 @@ final class TimetableModel {
             }
           }
         });
+    if (variants.contains(ModelVariant.DAY_HINT)) {
+      completeHint();
+    }
   }
 
   /** The first Assignment of each Session, as the Verifier reads a Timetable (S5.1). */
