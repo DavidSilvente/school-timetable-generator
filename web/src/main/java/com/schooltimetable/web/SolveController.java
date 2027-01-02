@@ -46,7 +46,7 @@ class SolveController {
         body == null || body.length == 0
             ? null
             : json.read(body, SolveRequest.class).timeLimitSeconds();
-    int seconds = requested == null ? 60 : requested;
+    int seconds = requested == null ? 120 : requested;
     if (seconds < 1 || seconds > 120) {
       throw ApiErrors.invalidDocument("timeLimitSeconds debe estar entre 1 y 120.");
     }

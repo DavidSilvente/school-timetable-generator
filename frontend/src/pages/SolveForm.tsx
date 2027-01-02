@@ -54,7 +54,7 @@ interface Props {
 
 /** Starts a solve with a time limit and opens the timetable it produces. */
 export function SolveForm({ document, submitLabel, busyLabel, start }: Props) {
-  const [timeLimit, setTimeLimit] = useState('60');
+  const [timeLimit, setTimeLimit] = useState('120');
   const [solving, setSolving] = useState(false);
   const [solveId, setSolveId] = useState<string>();
   const [outcome, setOutcome] = useState<Outcome>();

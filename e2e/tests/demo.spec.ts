@@ -33,7 +33,7 @@ test('PRD §8 demo: import, generate, score, move, conflict, pin, regenerate, ex
   });
 
   await test.step('generate', async () => {
-    // The web default is 60 s; the demo keeps each solve at 10 s (playwright.config.ts).
+    // The web default is 120 s; the demo keeps each solve at 10 s (playwright.config.ts).
     await page.getByLabel('Tiempo límite (segundos)').fill('10');
     await page.getByRole('button', { name: 'Generar horario' }).click();
     await expect(page.getByRole('heading', { name: 'Horario', exact: true })).toBeVisible();

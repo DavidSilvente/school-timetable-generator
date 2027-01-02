@@ -17,8 +17,8 @@ class SolveTimeLimitTest {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"", "{}", "{\"timeLimitSeconds\":null}"})
-  void isSixtySecondsWhenTheRequestNamesNone(String body) {
-    assertThat(timeLimit(body)).isEqualTo(Duration.ofSeconds(60));
+  void isTwoMinutesWhenTheRequestNamesNone(String body) {
+    assertThat(timeLimit(body)).isEqualTo(Duration.ofMinutes(2));
   }
 
   @Test
