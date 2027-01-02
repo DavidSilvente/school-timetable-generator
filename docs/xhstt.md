@@ -381,7 +381,7 @@ A variant had to beat the base on mean and best at 60 s and again at 300 s.
   spread rules): mean 978 against 840.
 - `day-hint` (a hint of every variable, not only of starts and Rooms): ahead in
   the first round, not confirmed at 300 s (the batch above was disturbed and its
-  repetition was cut by a power failure), and not needed next to `lns`.
+  repetition was stopped). It was not measured together with `lns`.
 - `greedy-improve` (a pass after greedy that lowers the soft score within its
   share of the limit): ahead of the base, behind `lns` (574 and 435 against 489
   and 376), and worse together with it than `lns` alone.

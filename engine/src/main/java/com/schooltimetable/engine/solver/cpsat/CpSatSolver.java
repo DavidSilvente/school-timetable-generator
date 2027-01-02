@@ -32,8 +32,9 @@ import java.util.function.Supplier;
  * The optimization mode of {@code docs/formalization.md} §2–§5 on CP-SAT (ADR-0001).
  *
  * <p>A plain run that proves nothing is followed by a large neighbourhood search: CP-SAT again and
- * again, each time with most Sessions kept at their start. A changes-first solve of a Problem with
- * a Reference timetable keeps its two phases and has no such search.
+ * again, each time with most Sessions kept at their start. Time limits of {@link #PLAIN_MINIMUM} or
+ * less are all for the plain run. A changes-first solve of a Problem with a Reference timetable
+ * keeps its two phases and has no such search.
  */
 public final class CpSatSolver implements Solver {
 
