@@ -393,6 +393,37 @@ A variant had to beat the base on mean and best at 60 s and again at 300 s.
   share of the limit): ahead of the base, behind `lns` (574 and 435 against 489
   and 376), and worse together with it than `lns` alone.
 
+#### Final code
+
+2027-01-02 12:17–13:38, AC power, Low Power Mode off, no other build. The code is
+ea6c89d; "before" is d1e2ecc, the same engine without the neighbourhood search.
+
+`:engine:xhsttRun` at 60 s: greedy `UNKNOWN`, CP-SAT 559, 426 and 575 (mean 520),
+infeasibility 0. At 120 s, the web's maximum, three alternating rounds:
+
+| Variant | 120 s × 3 | Mean | Best |
+|---|---|---|---|
+| `plain` | 481, 436, 655 | 524 | 436 |
+| `default` | 414, 392, 416 | 407 | 392 |
+
+`:engine:benchmark`, in the order before, after, after, before (4 % of the CPU
+samples disturbed in the first, none in the others). Every CP-SAT timetable
+passed the Verifier. The search acts only above 15 s, which is where
+`REFERENCE_HARD`, never proved optimal, gains. Soft score at 60 s:
+
+| `REFERENCE_HARD` | Before | After |
+|---|---|---|
+| Seed 1 | 91, 83 | 22, 10 |
+| Seed 2 | 127, 89 | 67, 41 |
+| Seed 3 | 148, 146 | 18, 39 |
+
+`OPTIMAL` rows, out of 42: 18 and 17 before, 16 and 19 after. `REFERENCE` at 15
+and 60 s and `MEDIUM` at 5 and 10 s were proved in all four runs. The rows that
+vary are `SMALL` and `REFERENCE` seed 2 at 10 s or less, where the solver does
+what it did before. `SMALL` seeds 1 and 3 at 10 s, both missed in the first
+"after" run, were repeated 12 times per version, alternating: 17 of 24 proved
+before (7 and 10) and 17 of 24 after (9 and 8).
+
 ### Courts
 
 The gyms and courts are Room roles, so the solver keeps both free for the 17
