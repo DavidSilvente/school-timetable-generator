@@ -313,6 +313,10 @@ changed here. Proposed:
   time-limit runs above, 600 s lowers the mean from 576 to 448 (22 % less) for
   five times the wait.
 
+The default became 60 s. Since 2027-01-02 it is 120 s, still the maximum: with the
+neighbourhood search the mean falls from 489 at 60 s to 407 at 120 s
+([below](#neighbourhood-search-and-rejected-variants)).
+
 ### Neighbourhood search and rejected variants
 
 **Why the cost stalls.** A scratch analysis (2027-01-01, on 07c7219, 4 CP-SAT

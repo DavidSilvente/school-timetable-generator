@@ -27,7 +27,7 @@ async function generate(routes: Parameters<typeof fakeFetch>[0] = {}) {
   await userEvent.click(await screen.findByRole('button', { name: 'Generar horario' }));
   expect(await screen.findByText('Generando…')).toBeDefined();
   expect(FakeEventSource.last.url).toBe('/api/solves/s1/events');
-  expect(fetch.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body).toBe('{"timeLimitSeconds":60}');
+  expect(fetch.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body).toBe('{"timeLimitSeconds":120}');
   return fetch;
 }
 
