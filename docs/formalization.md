@@ -108,6 +108,8 @@ Notes:
 - H3 counts roles, so one Room never covers two roles of the same Session.
   H6 is per role: each Room of a Session holds its whole audience. The Verifier
   reports a role without a Room of its type, and a Room beyond the roles, as H7.
+  Pre-validation reports a Lesson with more roles of a type than Rooms of that
+  type holding its audience, and a Pin giving one Room to two roles.
 - H2 posts one constraint per cohort, which is exact for Split groups and
   Electives: French and German Subgroups never share a cohort, French and
   lab-A always do.

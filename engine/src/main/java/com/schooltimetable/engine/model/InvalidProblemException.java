@@ -43,6 +43,9 @@ public final class InvalidProblemException extends IllegalArgumentException {
     PIN_START_OUTSIDE_GRID("Pin"),
     PIN_UNKNOWN_ROOM("Pin"),
     PIN_ROOM_WITHOUT_ROOM_TYPE("Pin"),
+    SPREAD_RULE_UNKNOWN_LESSON("Spread rule"),
+    SPREAD_RULE_REPEATED_LESSON("Spread rule"),
+    SPREAD_RULE_DAY_OUTSIDE_GRID("Spread rule"),
     UNKNOWN_STUDENT_SET(null),
     SOFT_WEIGHTS_NEGATIVE(null);
 

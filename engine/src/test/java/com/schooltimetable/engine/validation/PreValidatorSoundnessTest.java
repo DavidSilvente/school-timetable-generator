@@ -14,6 +14,7 @@ import com.schooltimetable.engine.solver.SolveOptions;
 import com.schooltimetable.engine.solver.SolveStatus;
 import com.schooltimetable.engine.solver.cpsat.CpSatSolver;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -99,14 +100,16 @@ class PreValidatorSoundnessTest {
       int kind = random.nextInt(10);
       if (kind < 3) {
         String type = kind == 0 && random.nextInt(4) == 0 ? "music" : kind == 1 ? "gym" : "lab";
-        builder.lesson(id, teachers, sets, lengths, type);
+        int roles = random.nextInt(3) == 0 ? 2 : 1;
+        builder.lesson(id, teachers, sets, lengths, Collections.nCopies(roles, type));
         if (random.nextInt(3) == 0) {
-          builder.pin(
-              id,
-              0,
-              random.nextInt(days),
-              random.nextInt(periods),
-              List.of("R1", "R2", "G").get(random.nextInt(3)));
+          int day = random.nextInt(days);
+          int period = random.nextInt(periods);
+          String[] rooms =
+              IntStream.range(0, roles)
+                  .mapToObj(r -> List.of("R1", "R2", "G").get(random.nextInt(3)))
+                  .toArray(String[]::new);
+          builder.pinRooms(id, 0, day, period, rooms);
         }
       } else {
         builder.lesson(id, teachers, sets, lengths);

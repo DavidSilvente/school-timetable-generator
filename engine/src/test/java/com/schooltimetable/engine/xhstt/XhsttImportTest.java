@@ -455,6 +455,47 @@ class XhsttImportTest {
   }
 
   @Test
+  void dropsASoftAssignResourceAndLeavesItsRoleUnassigned() {
+    XhsttInstance instance =
+        instance(
+            List.of(event("A", 2, pre("C1"), pre("T1"), open("Pista"), open("Gym"))),
+            new XhsttConstraint.AssignResource(hard("gym"), List.of("A"), "Gym"),
+            new XhsttConstraint.AssignResource(soft("pista"), List.of("A"), "Pista"),
+            new XhsttConstraint.PreferResources(hard("gyms"), List.of("A"), Set.of("G1"), "Gym"),
+            new XhsttConstraint.PreferResources(
+                hard("pistas"), List.of("A"), Set.of("P1"), "Pista"));
+
+    XhsttImport imported = XhsttImport.of(instance);
+
+    assertThat(imported.dropped())
+        .containsExactly(new XhsttImport.Dropped("pista", "AssignResourceConstraint", false, 5, 1));
+    assertThat(imported.problem().lesson("A").orElseThrow().roomTypes()).containsExactly("Gym");
+    assertThat(imported.problem().rooms()).extracting(Room::id).containsExactly("G1");
+    Timetable timetable =
+        new Timetable(List.of(atRooms("A", 0, 0, 0, "G1"), atRooms("A", 1, 1, 0, "G1")));
+    XhsttSolution solution = imported.solution(timetable);
+    assertThat(solution.events())
+        .extracting(XhsttSolution.SolutionEvent::resources)
+        .containsExactly(Map.of("Gym", "G1"), Map.of("Gym", "G1"));
+    // The evaluator still charges the soft constraint for what stays unassigned.
+    assertThat(XhsttEvaluator.evaluate(instance, solution).objective()).isEqualTo(10);
+  }
+
+  @Test
+  void requiresARoomForARoleWithAHardAndASoftAssignResource() {
+    XhsttImport imported =
+        XhsttImport.of(
+            instance(
+                List.of(event("A", 1, pre("C1"), pre("T1"), open("Gym"))),
+                new XhsttConstraint.AssignResource(soft("wish"), List.of("A"), "Gym"),
+                new XhsttConstraint.AssignResource(hard("gym"), List.of("A"), "Gym")));
+
+    assertThat(imported.problem().lesson("A").orElseThrow().roomTypes()).containsExactly("Gym");
+    assertThat(imported.dropped())
+        .containsExactly(new XhsttImport.Dropped("wish", "AssignResourceConstraint", false, 5, 1));
+  }
+
+  @Test
   void closesAnUnavailableRoomWithAPinnedLesson() {
     XhsttImport imported = XhsttImport.of(instance(twoRoomEvents(), roomConstraints()));
 
