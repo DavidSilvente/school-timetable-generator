@@ -165,7 +165,7 @@ class CpSatSolverPropertyTest {
   }
 
   /** Lessons of 0 to 3 roles, with Pins and a Reference that name Rooms by role. */
-  private static Problem randomMultiRoleProblem(Random random) {
+  static Problem randomMultiRoleProblem(Random random) {
     ProblemBuilder builder =
         problem()
             .room("G1", 30, "gym")

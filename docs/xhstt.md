@@ -24,6 +24,21 @@ The instance's licence does not allow redistribution, so it is not committed:
 its SHA-256, solves it and prints the figures below. `./gradlew check` does not
 need it.
 
+To measure the neighbourhood search, `./gradlew :engine:xhsttExperiment` solves
+the instance with both solvers, interleaved and with the order rotated between
+rounds:
+
+```
+./gradlew :engine:xhsttExperiment -Pvariant=default,plain -Prounds=3 -PxhsttLimitSeconds=60
+```
+
+`default` solves as production does and `plain` is one CP-SAT run, without the
+[neighbourhood search](#neighbourhood-search-and-rejected-variants) after it; an
+unknown name lists the valid ones. `-PcpSatParams='linearization_level: 2'` adds
+CP-SAT parameters to every run. Each run prints one line and saves the CP-SAT log
+of its first run under `engine/build/xhsttExperiment/`. It is not part of `check`
+or `xhsttRun`.
+
 ## Mapping
 
 One event is one Lesson with as many Sessions of length 1 as its duration.
@@ -98,6 +113,10 @@ evaluator's. The Lessons that only close a court belong to no rule, and the
 import leaves the Soft weight of S2 at 0.
 
 ## Results
+
+The runs of this section and of [Time limits](#time-limits) measured one CP-SAT
+run per solve. Production now follows it with a neighbourhood search, measured
+[below](#neighbourhood-search-and-rejected-variants).
 
 `./gradlew :engine:xhsttRun --rerun` on 6a09593, whose tree is identical to
 `main` at 992c181. Apple M4, 10 cores, macOS 27.2.1, one JVM, no other build or
@@ -207,7 +226,9 @@ Time helps up to about 600 s and then the cost flattens at 446–451, still 33 %
 above 335. There the gap to the best published solutions is mostly `100_3`
 (100–110 against 40–50), `MWF_95` (215–250 against 205) and `MWF_100` (90–130
 against 80–90). The best bound CP-SAT proved in a 120 s run is 220, so the
-optimum lies between 220 and 335: time alone does not close the gap.
+optimum lies between 220 and 335: more time for one CP-SAT run does not close the
+gap. The [neighbourhood search](#neighbourhood-search-and-rejected-variants) does
+in part, with 367–392 at 300 s.
 
 #### 10 and 30 s
 
@@ -221,7 +242,7 @@ with a harness that is not committed.
 
 #### Search and formulation experiments
 
-No parameter or model change is adopted. Parameters were compared on 2026-12-31
+None of these parameter or model changes is adopted. Parameters were compared on 2026-12-31
 on AC power with low power mode off, interleaving the variants, each batch
 started with the 1 minute load average below 3 and nothing else running. A first
 120 s round ran in low power mode and is left out. Every run was `FEASIBLE`
@@ -291,6 +312,117 @@ changed here. Proposed:
 - **Keep the 120 s maximum** unless longer unattended solves are wanted: in the
   time-limit runs above, 600 s lowers the mean from 576 to 448 (22 % less) for
   five times the wait.
+
+### Neighbourhood search and rejected variants
+
+**Why the cost stalls.** A scratch analysis (2027-01-01, on 07c7219, 4 CP-SAT
+workers, loaded machine, not committed; one run per condition):
+
+- The model accepts the four feasible published solutions and prices them
+  exactly (357, 336, 335, 335), so the formulation is not what keeps us from 335.
+- The lower bound is weak: `100_3`, `MWF_95` and `MWF_100` cost 10, 0 and 0
+  alone and at most 145 together.
+- From our own timetables, in 10 s runs that keep all but a neighbourhood fixed,
+  whole Class groups or Teachers almost never improved, 2–3 Days sometimes (5 of
+  9 and 6 of 9 runs) and a random half of the Sessions always (260 free: 9 of 9,
+  mean gain 39; 170 free: 3 of 9, solved in 0.4 s).
+- Iterated, from 523, 240 s of one CP-SAT run gave 462 and of random
+  neighbourhoods of 230 Sessions 425; from 462, random and 2-Day neighbourhoods
+  reached 377 in 200 s, under the plateau of 446–451.
+
+So the gap is mostly search. Production now runs the plain CP-SAT run on a third
+of the limit (at least 15 s) and then the neighbourhood search of
+[formalization](formalization.md) § 5; limits of 15 s or less are one plain run
+as before. On SpainSchool a step takes about 0.04 s over CP-SAT's own time, and
+4 of 8 steps proved their optimum in 0.4–2.3 s, the others hitting their 5 s.
+
+**Measurements.** In the tables below, `base` is the plain run (`plain` in the
+task above), `lns` the neighbourhood search, which is now the default, and the
+other variants were removed. XHSTT cost of each run, mean and best; every run was
+`FEASIBLE` with no Verifier violation and infeasibility 0.
+
+First round, 60 s, three alternating rounds on 3707808 (2027-01-01 13:40–13:56),
+AC power, Low Power Mode off, no other build; the test JVM's CPU median was 875 %
+and that of all other processes together 105 % (one 15 s sample at 387 % during
+the last run, `symmetry-slots` round 3):
+
+| Variant | Round 1 | Round 2 | Round 3 | Mean | Best |
+|---|---|---|---|---|---|
+| `base` | 687 | 917 | 916 | 840 | 687 |
+| `symmetry-slots` | 941 | 863 | 713 | 839 | 713 |
+| `symmetry-days` | 812 | 711 | 954 | 826 | 711 |
+| `day-strategy` | 1292 | 595 | 1047 | 978 | 595 |
+| `day-hint` | 735 | 606 | 657 | 666 | 606 |
+
+`day-hint` at 300 s, three alternating rounds (2027-01-01 14:00–14:31). **Not
+conclusive:** other programs took CPU in several stretches (test JVM median
+768 %, others up to 609 %: a build of another project, Docker, browsers).
+
+| Variant | Round 1 | Round 2 | Round 3 | Mean | Best |
+|---|---|---|---|---|---|
+| `base` | 581 | 472 | 492 | 515 | 472 |
+| `day-hint` | 455 | 452 | 477 | 461 | 452 |
+
+At 60 s within those runs the base was ahead (681, 735 and 572 against 697, 736
+and 806).
+
+Last batch, on fd2d883 (2027-01-01 22:09–23:32), machine idle after a restart,
+AC power, Low Power Mode off, order rotated per round, no disturbed CPU sample in
+any round:
+
+| Variant | 60 s × 5 | Mean | Best | 300 s × 3 | Mean | Best |
+|---|---|---|---|---|---|---|
+| `base` | 656, 1048, 585, 982, 577 | 770 | 577 | 436, 437, 447 | 440 | 436 |
+| `greedy-improve` | 531, 462, 616, 641, 621 | 574 | 462 | 420, 450, 436 | 435 | 420 |
+| `lns` | 491, 418, 547, 462, 527 | 489 | 418 | 367, 392, 369 | 376 | 367 |
+| `greedy-improve+lns` | 517, 482, 546, 537, 497 | 516 | 482 | 392, 422, 415 | 410 | 392 |
+
+A variant had to beat the base on mean and best at 60 s and again at 300 s.
+`lns` is adopted: it does, and it also beats `greedy-improve+lns`. Rejected:
+
+- `symmetry-slots` and `symmetry-days` (interchangeable Sessions of a Lesson in
+  the order of their start Slots or Days): no gain at 60 s (means 839 and 826
+  against 840, bests 713 and 711 against 687). Three runs with this spread do not
+  prove them useless.
+- `day-strategy` (a decision strategy on the Days of the Lessons under soft
+  spread rules): mean 978 against 840.
+- `day-hint` (a hint of every variable, not only of starts and Rooms): ahead in
+  the first round, not confirmed at 300 s (the batch above was disturbed and its
+  repetition was stopped). It was not measured together with `lns`.
+- `greedy-improve` (a pass after greedy that lowers the soft score within its
+  share of the limit): ahead of the base, behind `lns` (574 and 435 against 489
+  and 376), and worse together with it than `lns` alone.
+
+#### Final code
+
+2027-01-02 12:17–13:38, AC power, Low Power Mode off, no other build. The code is
+ea6c89d; "before" is d1e2ecc, the same engine without the neighbourhood search.
+
+`:engine:xhsttRun` at 60 s: greedy `UNKNOWN`, CP-SAT 559, 426 and 575 (mean 520),
+infeasibility 0. At 120 s, the web's maximum, three alternating rounds:
+
+| Variant | 120 s × 3 | Mean | Best |
+|---|---|---|---|
+| `plain` | 481, 436, 655 | 524 | 436 |
+| `default` | 414, 392, 416 | 407 | 392 |
+
+`:engine:benchmark`, in the order before, after, after, before (4 % of the CPU
+samples disturbed in the first, none in the others). Every CP-SAT timetable
+passed the Verifier. The search acts only above 15 s, which is where
+`REFERENCE_HARD`, never proved optimal, gains. Soft score at 60 s:
+
+| `REFERENCE_HARD` | Before | After |
+|---|---|---|
+| Seed 1 | 91, 83 | 22, 10 |
+| Seed 2 | 127, 89 | 67, 41 |
+| Seed 3 | 148, 146 | 18, 39 |
+
+`OPTIMAL` rows, out of 42: 18 and 17 before, 16 and 19 after. `REFERENCE` at 15
+and 60 s and `MEDIUM` at 5 and 10 s were proved in all four runs. The rows that
+vary are `SMALL` and `REFERENCE` seed 2 at 10 s or less, where the solver does
+what it did before. `SMALL` seeds 1 and 3 at 10 s, both missed in the first
+"after" run, were repeated 12 times per version, alternating: 17 of 24 proved
+before (7 and 10) and 17 of 24 after (9 and 8).
 
 ### Courts
 
